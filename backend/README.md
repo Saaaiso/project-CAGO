@@ -1,38 +1,81 @@
-# Backend — инструкция для участника команды
+# CAGO Backend
 
-Привет! Ты отвечаешь за Backend — серверную часть CAGO.
+ASP.NET Core 8 API для сотрудников государственных органов. Учётные записи
+заранее заведены в `iam.user`; публичной регистрации, аккаунтов Farmer и
+таблиц-заявок Backend не создаёт.
 
-## Что уже есть
+Коды `system_admin` и `aiyl_specialist` — константы приложения. Их ID берутся
+из `iam.role` по коду; числовые ID ролей в коде не зашиты. Backend читает
+`iam.user_role_scope` при каждом запросе и ограничивает данные территориями
+назначения и их дочерними административными единицами.
 
-В репозитории есть схема PostgreSQL и миграции, API-контракт в `docs/openapi.yaml` и Docker Compose для PostgreSQL/PostGIS, Redis и MinIO. Самого Backend-приложения пока нет: папка `backend` ещё пустая.
+## Запуск локально
 
-Договор с Worker по заданиям, Redis и файлам в MinIO: [`../docs/backend-worker-contract.md`](../docs/backend-worker-contract.md).
-
-## Как начать
-
-Склонируй репозиторий. В PowerShell из его корневой папки выполни:
-
-```powershell
-Copy-Item .env.example .env
-```
-
-Открой `.env` и замени все пароли `change-me-*` на свои уникальные. Не отправляй `.env` другим и не добавляй его в Git. Затем запусти базы и хранилище:
+Из корня репозитория запусти PostgreSQL/инфраструктуру, затем в PowerShell:
 
 ```powershell
-docker compose up -d --build
-docker compose ps
+cd backend
+$env:POSTGRES_HOST = "localhost"
+$env:POSTGRES_PORT = "5432"
+$env:POSTGRES_DB = "cago"
+$env:APP_DB_USER = "back_aidar"
+$env:APP_DB_PASSWORD = "<APP_DB_PASSWORD из .env>"
+$env:BACKEND_JWT_KEY = "<случайный секрет не короче 32 байт>"
+$env:BACKEND_JWT_ISSUER = "cago"
+$env:BACKEND_JWT_AUDIENCE = "cago-api"
+dotnet restore
+dotnet run
 ```
 
-PostgreSQL, Redis и MinIO должны быть в состоянии `healthy`. Если сервис не запустился, посмотри его лог, например: `docker compose logs postgres`.
+Для текущего Vite dev proxy API слушает `http://localhost:5000`.
+Swagger: `http://localhost:5000/swagger`.
 
-## Что использовать Backend
+## Первичная настройка учётной записи
 
-Backend подключается к PostgreSQL с пользователем и паролем из `APP_DB_USER` и `APP_DB_PASSWORD` — этому пользователю выдана роль `app_rw`. Для Redis используй пользователя `cago-backend` и пароль `REDIS_BACKEND_PASSWORD`. Для MinIO — `MINIO_BACKEND_USER` и `MINIO_BACKEND_PASSWORD`.
+Публичной регистрации нет. Учётные записи создаёт администратор БД или
+действующий `system_admin` в пределах своего административного scope через
+`POST /api/v1/admin/accounts`.
 
-Для фонового задания Backend должен сохранить строку `platform.job` и событие `job.queued` в `platform.outbox` в одной транзакции. Формат события и порядок публикации описаны в договоре с Worker.
+Backend при старте добавляет только отсутствующие роли `system_admin` и
+`aiyl_specialist` в `iam.role`, назначая им свободные ID из БД. Миграция для
+этих кодов не нужна. Для первого администратора можно временно задать
+`BOOTSTRAP_ADMIN_LOGIN`, `BOOTSTRAP_ADMIN_PASSWORD` (12+ символов),
+`BOOTSTRAP_ADMIN_FULL_NAME` и `BOOTSTRAP_ADMIN_UNIT_CODE`. Существующую
+учётную запись эта настройка не изменяет; после первого запуска bootstrap
+переменные следует удалить.
 
-Если запускаешь Backend прямо на компьютере, адреса сервисов: PostgreSQL `localhost:5432`, Redis `localhost:6379`, MinIO `http://localhost:9000`. Имя базы — значение `POSTGRES_DB`, bucket MinIO — `cago-docs`. Не используй административные пароли и учётные записи Worker.
+Сгенерировать совместимый PBKDF2-хеш можно локально, не отображая пароль:
 
-## Проверка
+```powershell
+dotnet run --project backend.csproj -- --hash-password
+```
 
-Сейчас Compose запускает только инфраструктуру, не Backend. Поэтому проверить API или запустить тесты Backend пока нельзя. Проверить состояние баз можно командой `docker compose ps`; после появления кода Backend добавь сюда команды его запуска и тестирования.
+Используй полученный хеш только при настройке учётной записи сотрудника.
+Для входа принимается login или email и пароль; email сотрудника может
+отсутствовать.
+
+## API
+
+- `POST /api/v1/auth/login` — вход.
+- `GET /api/v1/auth/me` — текущая учётная запись, роли и территориальные scope.
+- `POST /api/v1/admin/accounts` — создание сотрудника администратором.
+- `GET /api/v1/dashboard/summary` — сводные показатели доступной территории.
+- `GET /api/v1/admin-units` — доступные административные единицы.
+- `GET /api/v1/parcels` и `GET /api/v1/parcels/{id}` — участки без сведений о владельцах.
+- `GET /api/v1/parcels/{id}/observations` — спутниковые показатели участка.
+- `GET /api/v1/alerts` и `PATCH /api/v1/alerts/{id}/status` — ведомственные оповещения.
+- `GET /api/v1/satellite-scenes` — сцены, связанные с доступными участками.
+- `GET /api/v1/pastures` — пастбищные единицы.
+- `GET /api/v1/crop-declarations` — агрегированные посевные декларации.
+- `GET /api/v1/health` — доступность API и PostgreSQL.
+
+Ошибки возвращаются в формате Problem Details. Географические поля выдаются
+GeoJSON. Данные `land.subject`, документы, контакты организаций и личные данные
+землепользователей в этих endpoints не возвращаются.
+
+## Проверки
+
+```powershell
+dotnet build backend.csproj -c Release
+dotnet test backend.csproj -c Release
+```
