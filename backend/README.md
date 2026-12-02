@@ -73,11 +73,8 @@ dotnet run --project backend.csproj -- --hash-password
 GeoJSON. Данные `land.subject`, документы, контакты организаций и личные данные
 землепользователей в этих endpoints не возвращаются.
 
-<<<<<<< HEAD
 ## Проверки
-=======
 Если запускаешь Backend прямо на компьютере, адреса сервисов: PostgreSQL `localhost:5433` (или порт из `POSTGRES_PORT`), Redis `localhost:6379`, MinIO `http://localhost:9000`. Внутри Docker-сети PostgreSQL доступен по `postgres:5432`. Имя базы — значение `POSTGRES_DB`, bucket MinIO — `cago-docs`. Не используй административные пароли и учётные записи Worker.
->>>>>>> b2cf5bb224d805f490cad3a3b0ac629f25a0d04a
 
 ```powershell
 dotnet build backend.csproj -c Release
