@@ -136,7 +136,8 @@ VALUES (
 ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO land.parcel (
-    id, cadastral_number, admin_unit_id, category_id, geom, area_ha, attrs, created_by
+    id, cadastral_number, admin_unit_id, category_id, geom, area_ha, attrs, created_by,
+    status, is_deleted
 )
 VALUES (
     '00000000-0000-7000-8000-000000000401',
@@ -149,7 +150,8 @@ VALUES (
     )),
     90.00,
     '{"data_source":"synthetic_demo","demo":true,"boundary_note":"Not cadastral data"}',
-    '00000000-0000-7000-8000-000000000201'
+    '00000000-0000-7000-8000-000000000201',
+    'archived', TRUE
 ),
 (
     '00000000-0000-7000-8000-000000000402',
@@ -162,7 +164,8 @@ VALUES (
     )),
     0,
     '{"data_source":"synthetic_demo","demo":true,"boundary_note":"Not cadastral data"}',
-    '00000000-0000-7000-8000-000000000201'
+    '00000000-0000-7000-8000-000000000201',
+    'archived', TRUE
 ),
 (
     '00000000-0000-7000-8000-000000000403',
@@ -175,7 +178,8 @@ VALUES (
     )),
     0,
     '{"data_source":"synthetic_demo","demo":true,"boundary_note":"Not cadastral data"}',
-    '00000000-0000-7000-8000-000000000201'
+    '00000000-0000-7000-8000-000000000201',
+    'archived', TRUE
 ),
 (
     '00000000-0000-7000-8000-000000000404',
@@ -188,7 +192,8 @@ VALUES (
     )),
     0,
     '{"data_source":"synthetic_demo","demo":true,"boundary_note":"Not cadastral data"}',
-    '00000000-0000-7000-8000-000000000201'
+    '00000000-0000-7000-8000-000000000201',
+    'archived', TRUE
 ),
 (
     '00000000-0000-7000-8000-000000000405',
@@ -201,7 +206,8 @@ VALUES (
     )),
     0,
     '{"data_source":"synthetic_demo","demo":true,"boundary_note":"Not cadastral data"}',
-    '00000000-0000-7000-8000-000000000201'
+    '00000000-0000-7000-8000-000000000201',
+    'archived', TRUE
 ),
 (
     '00000000-0000-7000-8000-000000000406',
@@ -214,14 +220,17 @@ VALUES (
     )),
     0,
     '{"data_source":"synthetic_demo","demo":true,"boundary_note":"Not cadastral data"}',
-    '00000000-0000-7000-8000-000000000201'
+    '00000000-0000-7000-8000-000000000201',
+    'archived', TRUE
 )
 ON CONFLICT (id) DO UPDATE SET
     cadastral_number = EXCLUDED.cadastral_number,
     admin_unit_id = EXCLUDED.admin_unit_id,
     category_id = EXCLUDED.category_id,
     geom = EXCLUDED.geom,
-    attrs = EXCLUDED.attrs;
+    attrs = EXCLUDED.attrs,
+    status = EXCLUDED.status,
+    is_deleted = EXCLUDED.is_deleted;
 
 INSERT INTO land.parcel_right (
     id, parcel_id, subject_id, right_type_id, share, period, doc_ref
