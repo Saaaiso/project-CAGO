@@ -21,6 +21,7 @@ BLOCK_MS = 5_000
 # Должно быть БОЛЬШЕ максимальной длительности задания, иначе живое задание
 # будет ошибочно признано прерванным.
 STALE_MS = int(os.getenv("JOB_STALE_MS", str(15 * 60 * 1000)))
+RECOVER_EVERY_S = 60                          # как часто искать зависшие сообщения
 
 # тип задания -> обработчик. Новый источник = одна строка здесь.
 HANDLERS = {
@@ -33,15 +34,22 @@ r = redis.Redis(
     username="cago-worker",
     password=os.environ["REDIS_WORKER_PASSWORD"],
     decode_responses=True,
+    socket_timeout=BLOCK_MS / 1000 + 5,
 )
-conn = psycopg.connect(
-    host=os.getenv("PG_HOST", "localhost"),
-    port=int(os.getenv("PG_PORT", "5432")),
-    dbname=os.environ["POSTGRES_DB"],
-    user=os.environ["WORKER_DB_USER"],
-    password=os.environ["WORKER_DB_PASSWORD"],
-    autocommit=True,
-)
+
+
+def connect():
+    return psycopg.connect(
+        host=os.getenv("PG_HOST", "localhost"),
+        port=int(os.getenv("PG_PORT", "5432")),
+        dbname=os.environ["POSTGRES_DB"],
+        user=os.environ["WORKER_DB_USER"],
+        password=os.environ["WORKER_DB_PASSWORD"],
+        autocommit=True,
+    )
+
+
+conn = connect()
 
 running = True
 
@@ -58,6 +66,13 @@ def parse_job_id(fields: dict) -> str | None:
         return None
 
 
+def ensure_db():
+    """Переподключается, если соединение оборвалось (например, перезапуск PostgreSQL)."""
+    global conn
+    if conn.closed:
+        conn = connect()
+
+
 def claim_job(job_id: str):
     """queued -> running. None, если задание уже взято, завершено, отменено или не найдено."""
     return conn.execute(
@@ -71,8 +86,8 @@ def claim_job(job_id: str):
     ).fetchone()
 
 
-def finish(job_id: str, status: str, result: dict):
-    conn.execute(
+def finish(job_id: str, status: str, result: dict) -> bool:
+    cur = conn.execute(
         """
         UPDATE platform.job
            SET status = %s, result = %s, finished_at = now()
@@ -80,9 +95,20 @@ def finish(job_id: str, status: str, result: dict):
         """,
         (status, Json(result), job_id),
     )
+    return cur.rowcount == 1
+
+
+def complete(job_id: str, status: str, result: dict, save=None):
+    """Статус задания и наблюдение фиксируются одной транзакцией."""
+    with conn.transaction():
+        if not finish(job_id, status, result):
+            log.warning("Задание %s уже не running, результат отброшен", job_id)
+        elif save is not None:
+            save(conn)
 
 
 def process(msg_id: str, fields: dict):
+    ensure_db()
     job_id = parse_job_id(fields)
     if job_id is None:
         log.error("Сообщение %s без корректного job_id: %s", msg_id, fields)
@@ -99,12 +125,13 @@ def process(msg_id: str, fields: dict):
     job_type, params = job
     log.info("Задание %s (%s) запущено", job_id, job_type)
 
+    save = None
     try:
         handler = HANDLERS.get(job_type)
         if handler is None:
             raise JobError("UNKNOWN_JOB_TYPE", f"Нет обработчика для типа {job_type}")
-        result = handler(job_id, params)
-        status = "succeeded"
+        outcome = handler(job_id, params, conn)
+        status, result, save = "succeeded", outcome.result, outcome.save
     except JobError as e:
         status, result = "failed", {"error": {"code": e.code, "message": e.message}}
     except Exception as e:
@@ -113,7 +140,14 @@ def process(msg_id: str, fields: dict):
 
     # XACK только после записи конечного статуса. Если запись упадёт,
     # сообщение останется в PEL и будет разобрано при следующем старте.
-    finish(job_id, status, result)
+    try:
+        complete(job_id, status, result, save)
+    except psycopg.Error as e:
+        if conn.closed:
+            raise
+        log.exception("Задание %s: не удалось сохранить результат", job_id)
+        status = "failed"
+        complete(job_id, status, {"error": {"code": "DATABASE_ERROR", "message": str(e)[:500]}})
     r.xack(STREAM, GROUP, msg_id)
     log.info("Задание %s: %s", job_id, status)
 
@@ -124,6 +158,7 @@ def recover_one(msg_id: str, fields: dict):
         r.xack(STREAM, GROUP, msg_id)
         return
 
+    ensure_db()
     interrupted = conn.execute(
         """
         UPDATE platform.job
@@ -145,7 +180,7 @@ def recover_one(msg_id: str, fields: dict):
 
 
 def recover_pending():
-    """При старте: забираем сообщения, зависшие у упавших воркеров."""
+    """Забираем сообщения, зависшие у упавших воркеров."""
     cursor = "0-0"
     while running:
         try:
@@ -173,7 +208,17 @@ def main():
     recover_pending()
     log.info("Воркер %s запущен, типы: %s", CONSUMER, list(HANDLERS))
 
+    last_recovery = time.monotonic()
     while running:
+        # сообщение упавшего воркера становится "старым" не сразу после рестарта,
+        # поэтому проверяем не только при запуске
+        if time.monotonic() - last_recovery >= RECOVER_EVERY_S:
+            try:
+                recover_pending()
+            except Exception:
+                log.exception("Не удалось восстановить зависшие задания")
+            last_recovery = time.monotonic()
+
         try:
             resp = r.xreadgroup(GROUP, CONSUMER, {STREAM: ">"}, count=1, block=BLOCK_MS)
         except redis.ResponseError as e:
@@ -186,13 +231,17 @@ def main():
             log.error("Нет связи с Redis, повтор через 5 с")
             time.sleep(5)
             continue
+        except redis.TimeoutError:
+            log.error("Redis не ответил вовремя, повтор через 5 с")
+            time.sleep(5)
+            continue
 
         for _stream, messages in resp or []:
             for msg_id, fields in messages:
                 try:
                     process(msg_id, fields)
                 except Exception:
-                    # сообщение остаётся в PEL, его разберёт recover_pending при старте
+                    # сообщение остаётся в PEL, его разберёт recover_pending
                     log.exception("Не удалось обработать сообщение %s", msg_id)
 
     log.info("Воркер остановлен")

@@ -4,3 +4,7 @@ __pycache__/
 venv/
 .env
 README.md
+test_*.py
+conftest.py
+.pytest_cache/
+.ruff_cache/
