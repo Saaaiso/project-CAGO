@@ -106,6 +106,33 @@ services:
         mc admin policy attach local readwrite --user "$$MINIO_WORKER_USER"
     restart: "no"
 
+  worker:
+    build: ./workers
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      redis-init:
+        condition: service_completed_successfully
+      minio:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+    environment:
+      PG_HOST: postgres
+      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB in .env}
+      WORKER_DB_USER: ${WORKER_DB_USER:-worker_max}
+      WORKER_DB_PASSWORD: ${WORKER_DB_PASSWORD:?Set WORKER_DB_PASSWORD in .env}
+      REDIS_HOST: redis
+      REDIS_WORKER_PASSWORD: ${REDIS_WORKER_PASSWORD:?Set REDIS_WORKER_PASSWORD in .env}
+      MINIO_ENDPOINT: minio:9000
+      MINIO_WORKER_USER: ${MINIO_WORKER_USER:-cago-worker}
+      MINIO_WORKER_PASSWORD: ${MINIO_WORKER_PASSWORD:?Set MINIO_WORKER_PASSWORD in .env}
+      CDSE_CLIENT_ID: ${CDSE_CLIENT_ID:?Set CDSE_CLIENT_ID in .env}
+      CDSE_CLIENT_SECRET: ${CDSE_CLIENT_SECRET:?Set CDSE_CLIENT_SECRET in .env}
+
 volumes:
   postgres_data:
   redis_data:

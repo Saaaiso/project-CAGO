@@ -4,7 +4,7 @@
 
 ## Что уже есть
 
-В репозитории есть схема PostgreSQL с миграциями, Docker Compose для PostgreSQL/PostGIS, Redis и MinIO. Самого Worker-приложения пока нет: папка `workers` ещё пустая.
+В репозитории есть схема PostgreSQL с миграциями, Docker Compose для PostgreSQL/PostGIS, Redis и MinIO. Worker-приложение лежит в этой папке (`acquisition_worker.py` — цикл обработки, `sentinel_worker.py` — загрузка снимков Sentinel-2, `storage_worker.py` — MinIO) и запускается сервисом `worker` в `compose.yaml`.
 
 Общий договор с Backend по заданиям, Redis, PostgreSQL и MinIO описан в [`../docs/backend-worker-contract.md`](../docs/backend-worker-contract.md). Сверяйтесь с ним при реализации и меняйте формат только согласованно.
 
@@ -33,6 +33,15 @@ Worker подключается к PostgreSQL с пользователем и �
 
 Worker читает `platform.job.params`, обрабатывает сообщение из Redis Stream `cago:jobs`, сохраняет статус и результат в PostgreSQL, а затем подтверждает сообщение в Redis. Формат сообщения, статусы и правила для файлов описаны в договоре выше.
 
-## Проверка
+## Запуск и проверка
 
-Сейчас Compose запускает только инфраструктуру, не Worker. Поэтому проверить обработку заданий или запустить тесты Worker пока нельзя. Проверить состояние сервисов можно командой `docker compose ps`; после появления кода Worker добавь сюда команды его запуска и тестирования.
+В `.env` нужны ключи Copernicus: `CDSE_CLIENT_ID` и `CDSE_CLIENT_SECRET` (OAuth-клиент в дашборде Sentinel Hub). Затем:
+
+```powershell
+docker compose up -d --build
+docker compose logs -f worker
+```
+
+В логе должна появиться строка «Воркер ... запущен, типы: ['sentinel.fetch_tile']». Если Backend ещё не создал consumer group `cago-workers`, Worker пишет об этом и ждёт.
+
+Локально без Docker: `cd workers`, `pip install -r requirements.txt`, задать те же переменные окружения и выполнить `python acquisition_worker.py`.
