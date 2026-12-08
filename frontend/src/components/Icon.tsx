@@ -7,6 +7,7 @@ const PATHS: Record<string, string> = {
   weather: 'M7 18a4 4 0 010-8 5 5 0 019.6 1A3.5 3.5 0 0116.5 18z',
   tips: 'M9 18h6M10 21h4M12 3a6 6 0 00-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0012 3z',
   reports: 'M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h7',
+  equipment: 'M5 7h14v10H5zM9 3v4M15 3v4M9 17v4M15 17v4',
   settings: 'M12 9a3 3 0 100 6 3 3 0 000-6zM19 12l2-1-2-4-2 .5-1.5-1L15 4h-4l-.5 2.5-1.5 1L7 7l-2 4 2 1v2l-2 1 2 4 2-.5 1.5 1L11 20h4l.5-2.5 1.5-1 2 .5 2-4-2-1z',
   more: 'M5 12h.01M12 12h.01M19 12h.01',
   bell: 'M6 16V11a6 6 0 1112 0v5l2 2H4zM10 21h4',

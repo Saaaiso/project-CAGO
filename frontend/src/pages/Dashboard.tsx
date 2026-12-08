@@ -7,12 +7,14 @@ import { useToast } from '../components/Toast';
 import { Badge, Card, ErrorBox, Loading, PageHead, Segmented, StatCard } from '../components/Ui';
 import { useAsync } from '../hooks/useAsync';
 import { t, td } from '../i18n';
+import { useMapPick } from '../hooks/useMapPick';
 import { useFarm } from '../state/FarmContext';
 import type { Layer } from '../types';
 import { downloadCsv, fieldStatus, layerValue } from '../utils';
 
 export default function Dashboard() {
   const { farm, fields, alerts, selected, select, loading, error, reload } = useFarm();
+  const { pick, looking } = useMapPick();
   const weather = useAsync(getWeather, []);
   const recs = useAsync(getRecommendations, []);
   const [layer, setLayer] = useState<Layer>('moisture');
@@ -37,6 +39,16 @@ export default function Dashboard() {
   if (error) return <ErrorBox message={error} onRetry={reload} />;
 
   const ha = t('ha');
+  if (fields.length === 0) {
+    return (
+      <>
+        <PageHead title={t('Overview')} sub={t('Click a parcel on the map to see its data.')} />
+        <Card title={t('Map')} sub={looking ? t('Looking up the parcel…') : t('Nothing is loaded yet. Data appears after you click a parcel.')}>
+          <FieldMap fields={[]} onMapClick={pick} center={farm?.center} height={420} />
+        </Card>
+      </>
+    );
+  }
   const pct = (v: number) => `${Math.round((v / (k.area || 1)) * 100)}%`;
   const topRecs = (recs.data ?? []).filter(r => r.priority !== 'Scheduled').slice(0, 2);
   const exportOverview = () => {
@@ -63,12 +75,12 @@ export default function Dashboard() {
 
       <div className="grid cols-2-1">
         <Card title={t('Your farm at a glance')} sub={t('{farm} · {n} fields · {area} ha', { farm: farm ? td(farm.name) : '', n: fields.length, area: k.area })}
-          action={<Link className="link" to="/fields">{t('Open Fields')} ↗</Link>}>
+          action={<Link className="link" to="/fields">{t('Open Fields & Districts')} ↗</Link>}>
           <div style={{ marginBottom: 8 }}>
             <Segmented<Layer> value={layer} onChange={setLayer}
               options={[{ value: 'moisture', label: t('Moisture') }, { value: 'health', label: t('Crop health') }]} />
           </div>
-          <FieldMap fields={fields} selectedId={selected?.id} onSelect={select} layer={layer} height={320} />
+          <FieldMap fields={fields} selectedId={selected?.id} onSelect={select} onMapClick={pick} center={farm?.center} layer={layer} height={320} />
           <MapLegend layer={layer} />
           {selected && (
             <div className="row-between" style={{ marginTop: 10 }}>
