@@ -2,13 +2,21 @@ using Cago.Backend.Jobs;
 using Cago.Backend.Security;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Minio;
+using Minio.DataModel.Args;
+using Minio.Exceptions;
 
 namespace Cago.Backend.Controllers;
 
 [ApiController]
 [Route("api/v1/jobs")]
 [Authorize(Policy = GovernmentRoles.Policy)]
-public sealed class JobsController(JobService jobs, JobQueryService queries) : ControllerBase
+public sealed class JobsController(
+    JobService jobs,
+    JobQueryService queries,
+    IConfiguration configuration,
+    ILogger<JobsController> logger,
+    IMinioClient? minio = null) : ControllerBase
 {
     private static readonly string[] Statuses = ["queued", "running", "succeeded", "failed", "cancelled"];
 
@@ -68,5 +76,51 @@ public sealed class JobsController(JobService jobs, JobQueryService queries) : C
 
         var job = await queries.GetAsync(userId, id, ct);
         return job is null ? NotFound() : Ok(job);
+    }
+
+    [HttpGet("{id:guid}/ndvi-preview")]
+    public async Task<IActionResult> GetNdviPreview(Guid id, CancellationToken ct)
+    {
+        if (CurrentUserId is not { } userId)
+            return Problem(statusCode: StatusCodes.Status401Unauthorized, title: "Unauthorized");
+
+        var job = await queries.GetAsync(userId, id, ct);
+        if (job is null || job.Type != "sentinel.fetch_tile" || job.Status != "succeeded" ||
+            job.Result is not { } result ||
+            !result.TryGetProperty("preview_asset", out var asset) ||
+            !asset.TryGetProperty("object_key", out var keyElement))
+            return NotFound();
+
+        var objectKey = keyElement.GetString();
+        if (string.IsNullOrWhiteSpace(objectKey) ||
+            !objectKey.StartsWith($"results/{id:D}/", StringComparison.Ordinal) ||
+            !objectKey.EndsWith(".png", StringComparison.Ordinal))
+            return NotFound();
+
+        var bucket = configuration["MINIO_BUCKET"];
+        if (minio is null || string.IsNullOrWhiteSpace(bucket))
+            return Problem(
+                statusCode: StatusCodes.Status503ServiceUnavailable,
+                title: "NDVI preview storage is not configured.");
+
+        await using var image = new MemoryStream();
+        try
+        {
+            await minio.GetObjectAsync(
+                new GetObjectArgs()
+                    .WithBucket(bucket)
+                    .WithObject(objectKey)
+                    .WithCallbackStream(stream => stream.CopyTo(image)),
+                ct);
+        }
+        catch (MinioException exception)
+        {
+            logger.LogError(exception, "Could not read NDVI preview for job {JobId}", id);
+            return Problem(
+                statusCode: StatusCodes.Status503ServiceUnavailable,
+                title: "NDVI preview is temporarily unavailable.");
+        }
+
+        return File(image.ToArray(), "image/png");
     }
 }

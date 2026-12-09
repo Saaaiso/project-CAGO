@@ -118,10 +118,22 @@ public sealed class GovernmentDataController(NpgsqlDataSource dataSource) : Cont
                         'ndviMax', o.ndvi_max,
                         'validPixelShare', o.valid_pixel_share,
                         'provider', scene.provider,
-                        'cloudCover', scene.cloud_cover
+                        'cloudCover', scene.cloud_cover,
+                        'previewJobId', preview_job.id
                     ) AS observation
                     FROM monitoring.parcel_observation o
                     JOIN monitoring.satellite_scene scene ON scene.id = o.scene_id
+                    LEFT JOIN LATERAL (
+                        SELECT j.id
+                        FROM platform.job j
+                        WHERE j.type = 'sentinel.fetch_tile'
+                          AND j.status = 'succeeded'
+                          AND j.params->>'parcel_id' = p.id::text
+                          AND j.result->>'external_id' = scene.external_id
+                          AND j.result->'preview_asset'->>'object_key' IS NOT NULL
+                        ORDER BY j.finished_at DESC NULLS LAST, j.id
+                        LIMIT 1
+                    ) preview_job ON TRUE
                     WHERE o.parcel_id = p.id
                     ORDER BY o.observed_on DESC, scene.acquired_at DESC, o.scene_id DESC
                     LIMIT 1

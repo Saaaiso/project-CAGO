@@ -1,6 +1,7 @@
 using System.Text;
 using Cago.Backend;
 using Cago.Backend.Security;
+using Minio;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
 using Npgsql;
@@ -53,6 +54,16 @@ builder.Services.AddSingleton<IConnectionMultiplexer>(_ => ConnectionMultiplexer
 builder.Services.AddSingleton<JobService>();
 builder.Services.AddHostedService<OutboxPublisher>();
 builder.Services.AddSingleton<JobQueryService>();
+var minioUser = builder.Configuration["MINIO_BACKEND_USER"];
+var minioPassword = builder.Configuration["MINIO_BACKEND_PASSWORD"];
+if (!string.IsNullOrWhiteSpace(minioUser) && !string.IsNullOrWhiteSpace(minioPassword))
+{
+    builder.Services.AddSingleton<IMinioClient>(_ => new MinioClient()
+        .WithEndpoint(builder.Configuration["MINIO_ENDPOINT"] ?? "localhost:9000")
+        .WithCredentials(minioUser, minioPassword)
+        .WithSSL(false)
+        .Build());
+}
 
 var parcelJobOptions = builder.Configuration.GetSection("ParcelJobs").Get<ParcelJobSchedulerOptions>()
     ?? new ParcelJobSchedulerOptions();

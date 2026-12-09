@@ -31,7 +31,7 @@ public sealed class AuthController(
                 WHERE is_active
                   AND (lower(login::text) = lower(@Identity) OR lower(email::text) = lower(@Identity))
                 """,
-                new { Identity = request.Identity.Trim() },
+                new { Identity = request.LoginIdentity.Trim() },
                 cancellationToken: cancellationToken));
 
         if (account is null || !PasswordHasher.Verify(request.Password, account.PasswordHash))

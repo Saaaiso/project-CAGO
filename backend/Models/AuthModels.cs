@@ -1,14 +1,30 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
 
 namespace Cago.Backend.Models;
 
-public sealed class LoginRequest
+public sealed class LoginRequest : IValidatableObject
 {
-    [Required, MinLength(1), MaxLength(320)]
-    public string Identity { get; init; } = "";
+    [MaxLength(320)]
+    public string? Identity { get; init; }
+
+    [JsonPropertyName("login"), MaxLength(320)]
+    public string? Login { get; init; }
 
     [Required, MinLength(1), MaxLength(128)]
     public string Password { get; init; } = "";
+
+    [JsonIgnore]
+    public string LoginIdentity =>
+        !string.IsNullOrWhiteSpace(Identity) ? Identity : Login ?? "";
+
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        if (string.IsNullOrWhiteSpace(Identity) && string.IsNullOrWhiteSpace(Login))
+            yield return new ValidationResult(
+                "Either identity or login is required.",
+                new[] { nameof(Identity), nameof(Login) });
+    }
 }
 
 public sealed record UserProfile(
