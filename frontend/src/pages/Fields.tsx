@@ -8,13 +8,15 @@ import { useToast } from '../components/Toast';
 import { Badge, Card, Empty, ErrorBox, Loading, PageHead, Segmented } from '../components/Ui';
 import { t, td } from '../i18n';
 import { useMapPick } from '../hooks/useMapPick';
+import { useNdviPreviews } from '../hooks/useNdviPreviews';
 import { useFarm } from '../state/FarmContext';
 import type { Layer } from '../types';
-import { downloadCsv, fieldStatus } from '../utils';
+import { downloadCsv, fieldStatus, fmtNdvi } from '../utils';
 
 export default function Fields() {
   const { farm, fields, selected, select, loading, error, reload } = useFarm();
-  const { pick, looking } = useMapPick();
+  const previews = useNdviPreviews(fields);
+  const { pick } = useMapPick();
   const [layer, setLayer] = useState<Layer>('moisture');
   const [sat, setSat] = useState(false);
   const [q, setQ] = useState('');
@@ -33,7 +35,7 @@ export default function Fields() {
   const exportCsv = () => {
     downloadCsv('fields.csv', [
       [t('Code'), t('Field'), t('Crop'), `${t('Area')}, ${ha}`, `${t('Moisture')}, %`, 'pH', 'NDVI', t('Status')],
-      ...fields.map(f => [f.code, td(f.name), td(f.crop), f.areaHa, f.moisture, f.ph, f.ndvi, td(f.note)]),
+      ...fields.map(f => [f.code, td(f.name), td(f.crop), f.areaHa, f.moisture, f.ph, f.ndvi ?? '', td(f.note)]),
     ]);
     toast(t('CSV saved'));
   };
@@ -44,11 +46,11 @@ export default function Fields() {
         action={USE_MOCK ? <button className="btn primary" onClick={() => setAdding(true)}><Icon name="plus" size={15} />{t('Add field')}</button> : undefined} />
 
       <div className="grid cols-fields">
-        <Card title={t('Opened parcels')} action={<span className="card-sub">{t('{n} fields', { n: fields.length })}</span>}>
+        <Card title={t('Parcels')} action={<span className="card-sub">{t('{n} fields', { n: fields.length })}</span>}>
           <input className="field-input" style={{ marginBottom: 10 }} placeholder={t('Search {n} fields', { n: fields.length })} aria-label={t('Search fields')}
             value={q} onChange={e => setQ(e.target.value)} />
           <div className="list">
-            {fields.length === 0 && <Empty>{t('Nothing here yet. Click a parcel on the map.')}</Empty>}
+            {fields.length === 0 && <Empty>{t('No parcels in your territory yet.')}</Empty>}
             {fields.length > 0 && list.length === 0 && <Empty>{t('Nothing found')}</Empty>}
             {list.map(f => (
               <button key={f.id} className={`list-item ${f.id === selected?.id ? 'sel' : ''}`} onClick={() => select(f.id)}>
@@ -61,7 +63,7 @@ export default function Fields() {
         </Card>
 
         <div className="grid">
-          <Card title={t('Field boundaries')} sub={looking ? t('Looking up the parcel…') : t('Click a parcel on the map to load its data')}
+          <Card title={t('Field boundaries')} sub={t('Click a parcel on the map to select it')}
             action={<span className="card-sub">{t('{n} fields', { n: fields.length })}</span>}>
             <div className="toolbar">
               <Segmented<Layer> value={layer} onChange={setLayer}
@@ -70,7 +72,8 @@ export default function Fields() {
                 <Icon name="satellite" size={14} />{t('Satellite')}
               </button>
             </div>
-            <FieldMap fields={fields} selectedId={selected?.id} onSelect={select} onMapClick={pick} center={farm?.center} layer={layer} satellite={sat} zoomToSelected height={380} />
+            {previews.error && <div className="alert err" role="alert">{t('Could not load NDVI pixel layer')}{previews.error}</div>}
+            <FieldMap fields={fields} selectedId={selected?.id} onSelect={select} onMapClick={pick} center={farm?.center} layer={layer} satellite={sat} rasterOverlays={previews.overlays} zoomToSelected height={380} showLocationButton showDistrictButton />
             <MapLegend layer={layer} />
           </Card>
 
@@ -86,7 +89,7 @@ export default function Fields() {
                 <div><div className="k">{t('Soil moisture')}</div><div className="v">{selected.moisture}%</div></div>
                 <div><div className="k">{t('Soil pH')}</div><div className="v">{selected.ph}</div></div>
                 <div><div className="k">{t('Soil temperature')}</div><div className="v">{selected.soilTemp}°C</div></div>
-                <div><div className="k">{t('Crop health (NDVI)')}</div><div className="v">{selected.ndvi}</div></div>
+                <div><div className="k">{t('Crop health (NDVI)')}</div><div className="v">{fmtNdvi(selected.ndvi)}</div></div>
               </div>
               <div className="page-actions" style={{ marginTop: 14 }}>
                 <Link to="/soil" className="btn primary">{t('View soil analysis')}</Link>
@@ -105,7 +108,7 @@ export default function Fields() {
                     <tr key={f.id} className="click" onClick={() => select(f.id)}>
                       <td>{td(f.name)} · {td(f.crop)}</td><td>{f.areaHa} {ha}</td>
                       <td className={fieldStatus(f) === 'low' ? 'warn' : ''}>{f.moisture}%</td>
-                      <td>{f.ph}</td><td>{f.ndvi}</td>
+                      <td>{f.ph}</td><td>{fmtNdvi(f.ndvi)}</td>
                       <td><Badge kind={fieldStatus(f) === 'low' ? 'warn' : undefined}>{td(f.note)}</Badge></td>
                     </tr>
                   ))}

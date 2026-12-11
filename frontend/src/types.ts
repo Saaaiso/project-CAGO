@@ -17,10 +17,12 @@ export interface Field {
   crop: string;
   stage: string;
   areaHa: number;
-  polygon: LatLng[];
+  polygon: LatLng[];          // внешнее кольцо первого полигона (площадь, границы, демо-режим)
+  shape?: LatLng[][][];       // полная геометрия: полигоны → кольца (внешнее + дыры); MultiPolygon целиком
   moisture: number;   // %
   ph: number;
-  ndvi: number;
+  ndvi: number | null;       // null — нет наблюдения / нет значения (в live-режиме демо-значение не подставляется)
+  latest: Observation | null; // latestObservation из /parcels
   soilTemp: number;   // °C
   ec: number;         // mS/cm
   organicMatter: number; // %
@@ -28,17 +30,48 @@ export interface Field {
   phosphorus: number;
   potassium: number;
   note: string;
+  district: string;
   sensorId: string;
 }
 
-export type Layer = 'moisture' | 'ph' | 'ndvi' | 'health';
+export type Layer = 'moisture' | 'ph' | 'ndvi' | 'health' | 'anomaly';
 
-export interface DayForecast { d: string; icon: 'sun' | 'cloud' | 'rain'; hi: number; lo: number; rain: number; wind: number }
-export interface Weather {
-  tempNow: number; summary: string; wind: number; humidity: number; precipToday: number; evapotranspiration: number;
-  days: DayForecast[];
-  windows: { task: string; when: string; verdict: 'Recommended' | 'Good option' | 'Acceptable' | 'Avoid' }[];
-  watch: { title: string; text: string }[];
+// Последнее спутниковое наблюдение участка (поле latestObservation из GET /parcels).
+// ndvi === null — у наблюдения нет значения NDVI; anomaly === null — бэкенд не прислал признак аномалии.
+export interface Observation {
+  date: string | null;     // ISO-дата съёмки
+  ndvi: number | null;
+  anomaly: boolean | null; // признак аномалии считает бэкенд, фронт его не вычисляет
+  previewJobId?: string | null;
+}
+
+export interface NdviRasterOverlay {
+  fieldId: string;
+  url: string;
+  bounds: [[number, number], [number, number]];
+}
+
+export interface WeatherForecastDay {
+  date: string;
+  weatherCode: number;
+  tempMax: number;
+  tempMin: number;
+  precipitation: number;
+  windMax: number;
+  evapotranspiration: number;
+}
+
+export interface WeatherForecast {
+  current: {
+    time: string;
+    temperature: number;
+    feelsLike: number;
+    humidity: number;
+    precipitation: number;
+    weatherCode: number;
+    windSpeed: number;
+  };
+  days: WeatherForecastDay[];
 }
 
 export interface Alert { id: string; title: string; text: string; fieldId?: string }

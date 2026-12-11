@@ -20,6 +20,7 @@ const PATHS: Record<string, string> = {
   download: 'M12 4v11M7 11l5 5 5-5M5 20h14',
   search: 'M11 4a7 7 0 100 14 7 7 0 000-14zM21 21l-5-5',
   satellite: 'M4 20l4-4M7 13l4 4M13 7l4 4M9 9l6 6M16 3l5 5-4 4-5-5z',
+  location: 'M12 2v3M12 19v3M2 12h3M19 12h3M12 8a4 4 0 100 8 4 4 0 000-8z',
   check: 'M5 12l5 5 9-10',
   logo:'M12 20V10M12 10c0-4 3-6 7-6 0 4-3 6-7 6zM12 14c0-3-2-5-6-5 0 3 2 5 6 5z',
 };

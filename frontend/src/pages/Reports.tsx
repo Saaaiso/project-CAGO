@@ -30,11 +30,14 @@ export default function Reports() {
   const ha = t('ha');
   const m3 = t('m³');
   const totalM3 = (irr.data ?? []).reduce((s, r) => s + r.m3, 0);
-  const avg = (k: 'moisture' | 'ndvi') => +(fields.reduce((s, f) => s + f[k], 0) / (fields.length || 1)).toFixed(k === 'ndvi' ? 2 : 0);
+  const avg = (k: 'moisture' | 'ndvi') => {
+    const v = fields.map(f => f[k]).filter((x): x is number => x !== null); // участки без NDVI в среднее не входят
+    return +(v.reduce((s, x) => s + x, 0) / (v.length || 1)).toFixed(k === 'ndvi' ? 2 : 0);
+  };
   const exportCsv = () => {
     downloadCsv('field-performance.csv', [
       [t('Field'), t('Crop'), `${t('Area')}, ${ha}`, `${t('Moisture')}, %`, 'pH', 'NDVI', 'N', 'P', 'K'],
-      ...fields.map(f => [td(f.name), td(f.crop), f.areaHa, f.moisture, f.ph, f.ndvi, f.nitrogen, f.phosphorus, f.potassium]),
+      ...fields.map(f => [td(f.name), td(f.crop), f.areaHa, f.moisture, f.ph, f.ndvi ?? '', f.nitrogen, f.phosphorus, f.potassium]),
     ]);
     toast(t('CSV saved'));
   };
@@ -75,7 +78,7 @@ export default function Reports() {
               {fields.map(f => (
                 <tr key={f.id}>
                   <td>{td(f.name)} · {td(f.crop)}</td><td>{f.areaHa} {ha}</td><td className={f.moisture < 22 ? 'warn' : ''}>{f.moisture}%</td>
-                  <td>{f.ph}</td><td>{f.ndvi}</td><td className={f.nitrogen < 60 ? 'warn' : ''}>{f.nitrogen}</td>
+                  <td>{f.ph}</td><td>{f.ndvi ?? '—'}</td><td className={f.nitrogen < 60 ? 'warn' : ''}>{f.nitrogen}</td>
                   <td><Badge kind={f.moisture < 22 ? 'warn' : f.nitrogen < 60 ? 'info' : undefined}>{f.moisture < 22 ? t('Needs water') : f.nitrogen < 60 ? t('Low nitrogen') : t('Healthy')}</Badge></td>
                 </tr>
               ))}

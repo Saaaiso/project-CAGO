@@ -3,10 +3,10 @@
 // если что-то не подтянулось, правится только этот файл.
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { fmtDay } from '../i18n';
-import type { Alert, Farm, Field, LatLng, SeriesPoint } from '../types';
-import { pointInPolygon, polygonAreaHa } from '../utils';
+import type { Alert, Farm, Field, LatLng, Observation, SeriesPoint } from '../types';
+import { polygonAreaHa } from '../utils';
 import { fetchMe } from './auth';
-import { http } from './client';
+import { http, httpBlob } from './client';
 
 export const V1 = {
   health: '/api/v1/health',
@@ -21,6 +21,7 @@ export const V1 = {
   scenes: '/api/v1/satellite-scenes',
   pastures: '/api/v1/pastures',
   declarations: '/api/v1/crop-declarations',
+  ndviPreview: (jobId: string) => `/api/v1/jobs/${encodeURIComponent(jobId)}/ndvi-preview`,
 };
 
 const rows = (r: any): any[] => (Array.isArray(r) ? r : r?.items ?? r?.data ?? r?.results ?? r?.value ?? []);
@@ -33,77 +34,155 @@ const str = (...v: any[]): string | undefined => {
   return undefined;
 };
 
-// GeoJSON ([lng, lat]) → внешнее кольцо Leaflet ([lat, lng])
-function ring(raw: any): LatLng[] {
+// GeoJSON ([lng, lat]) → полигоны Leaflet: полигоны → кольца (внешнее + дыры) → точки [lat, lng].
+// Поддерживаются Polygon, MultiPolygon, Feature и FeatureCollection.
+function geoShape(raw: any): LatLng[][][] {
   let g = raw;
   if (typeof g === 'string') { try { g = JSON.parse(g); } catch { return []; } }
-  if (g?.type === 'Feature') g = g.geometry;
-  let c = g?.coordinates;
-  if (g?.type === 'MultiPolygon') c = c?.[0];
-  const r = c?.[0];
-  if (!Array.isArray(r)) return [];
-  const pts: LatLng[] = r.filter((p: any) => Array.isArray(p) && p.length >= 2).map((p: any) => [p[1], p[0]] as LatLng);
-  if (pts.length > 1 && pts[0][0] === pts[pts.length - 1][0] && pts[0][1] === pts[pts.length - 1][1]) pts.pop();
-  return pts;
+  if (g?.type === 'FeatureCollection') return Array.isArray(g.features) ? g.features.flatMap(geoShape) : [];
+  if (g?.type === 'Feature') return geoShape(g.geometry);
+  const polys: any[] = g?.type === 'Polygon' ? [g.coordinates] : g?.type === 'MultiPolygon' ? g.coordinates : [];
+  const out: LatLng[][][] = [];
+  for (const poly of polys) {
+    if (!Array.isArray(poly)) continue;
+    const rings: LatLng[][] = [];
+    for (const r of poly) {
+      if (!Array.isArray(r)) continue;
+      const pts = r.filter((p: any) => Array.isArray(p) && p.length >= 2 && Number.isFinite(p[0]) && Number.isFinite(p[1])).map((p: any) => [p[1], p[0]] as LatLng);
+      if (pts.length > 1 && pts[0][0] === pts[pts.length - 1][0] && pts[0][1] === pts[pts.length - 1][1]) pts.pop();
+      if (pts.length >= 3) rings.push(pts);
+    }
+    if (rings.length) out.push(rings);
+  }
+  return out;
 }
 
-// Нейтральные значения для показателей, которых нет в ответе /parcels (почвенные датчики в списке эндпоинтов не заявлены)
-const NEUTRAL = { moisture: 30, ph: 6.5, ndvi: 0.7, soilTemp: 15, ec: 0.4, organicMatter: 3, nitrogen: 80, phosphorus: 30, potassium: 190 };
+// Нейтральные значения для показателей, которых нет в ответе /parcels (почвенные датчики в списке эндпоинтов не заявлены).
+// NDVI здесь НЕТ намеренно: в live-режиме демо-NDVI не подставляется — нет данных значит null.
+const NEUTRAL = { moisture: 30, ph: 6.5, soilTemp: 15, ec: 0.4, organicMatter: 3, nitrogen: 80, phosphorus: 30, potassium: 190 };
 
-function mapParcel(p: any, i: number): Field | null {
-  const polygon = ring(p?.geometry ?? p?.geom ?? p?.boundary ?? p?.geojson ?? p?.geoJson ?? p?.shape);
-  if (polygon.length < 3) { console.warn('[parcels] участок без геометрии пропущен', p?.id); return null; }
-  const o = p?.latestObservation ?? p?.lastObservation ?? p?.observation ?? {};
-  const id = str(p?.id, p?.parcelId, p?.uuid) ?? String(i);
-  const code = str(p?.code, p?.cadastralNumber, p?.cadastral_number, p?.number) ?? id;
-  const ndvi = num(p?.ndvi, p?.latestNdvi, o?.ndvi, o?.ndviMean);
+const dateOf = (o: any) => str(o?.date, o?.observedOn, o?.observedAt, o?.observed_at, o?.observationDate, o?.acquiredAt, o?.acquisitionDate, o?.sceneDate, o?.capturedAt);
+const flag = (...v: any[]): boolean | null => {
+  for (const x of v) { if (typeof x === 'boolean') return x; if (x === 'true') return true; if (x === 'false') return false; }
+  return null;
+};
+
+function mapObservation(o: any): Observation | null {
+  if (!o || typeof o !== 'object') return null;
   return {
-    id, code,
-    name: str(p?.name, p?.title) ?? code,
-    crop: str(p?.crop, p?.cropName, p?.crop_name, p?.cropType, p?.currentCrop) ?? '—',
-    stage: str(p?.stage, p?.growthStage) ?? '—',
-    areaHa: +(num(p?.areaHa, p?.area_ha, p?.area, p?.areaHectares) ?? polygonAreaHa(polygon)).toFixed(1),
-    polygon,
-    moisture: num(p?.moisture, p?.soilMoisture, o?.soilMoisture, o?.moisture) ?? NEUTRAL.moisture,
-    ph: num(p?.ph, o?.ph) ?? NEUTRAL.ph,
-    ndvi: ndvi ?? NEUTRAL.ndvi,
-    soilTemp: NEUTRAL.soilTemp, ec: NEUTRAL.ec, organicMatter: NEUTRAL.organicMatter,
-    nitrogen: NEUTRAL.nitrogen, phosphorus: NEUTRAL.phosphorus, potassium: NEUTRAL.potassium,
-    note: str(p?.district, p?.adminUnitName, p?.unitName, p?.adminUnit?.name) ?? '',
-    sensorId: '—',
+    date: dateOf(o) ?? null,
+    ndvi: num(o?.ndvi, o?.ndviMean, o?.ndvi_mean, o?.meanNdvi) ?? null,
+    anomaly: flag(o?.isAnomaly, o?.anomaly, o?.anomalyFlag, o?.hasAnomaly),
+    previewJobId: str(o?.previewJobId, o?.preview_job_id) ?? null,
   };
 }
 
-// Список участков грузится только при первом клике по карте и на экране не рисуется — он нужен лишь,
-// чтобы определить, в какой участок попал клик (отдельного эндпоинта «участок по точке» в README нет).
-let listCache: { at: number; p: Promise<any[]> } | null = null;
-function parcelList(): Promise<any[]> {
-  if (listCache && Date.now() - listCache.at < 60_000) return listCache.p;
-  const p = http<any>('GET', V1.parcels).then(rows);
-  p.catch(() => { listCache = null; });
-  listCache = { at: Date.now(), p };
-  return p;
+export async function fetchNdviPreview(jobId: string, signal?: AbortSignal): Promise<Blob> {
+  return httpBlob(V1.ndviPreview(jobId), signal);
 }
 
 const geomOf = (p: any) => p?.geometry ?? p?.geom ?? p?.boundary ?? p?.geojson ?? p?.geoJson ?? p?.shape;
 
-// Клик по карте → участок под точкой + его карточка и последнее спутниковое наблюдение. null — под точкой участка нет.
-export async function fetchParcelAt(lat: number, lng: number): Promise<Field | null> {
-  const list = await parcelList();
-  const hit = list.find(p => { const r = ring(geomOf(p)); return r.length >= 3 && pointInPolygon(r, lat, lng); });
-  if (!hit) return null;
-  let merged = hit;
-  const id = str(hit?.id, hit?.parcelId, hit?.uuid);
-  if (id) {
-    const [d, o] = await Promise.allSettled([http<any>('GET', V1.parcel(id)), http<any>('GET', V1.observations(id))]);
-    if (d.status === 'fulfilled' && d.value && typeof d.value === 'object') merged = { ...hit, ...d.value };
-    if (o.status === 'fulfilled') {
-      const withDate = rows(o.value).map((x: any) => ({ x, t: Date.parse(str(x?.date, x?.observedAt, x?.observed_at, x?.acquiredAt, x?.sceneDate, x?.capturedAt) ?? '') }));
-      const latest = withDate.filter(w => Number.isFinite(w.t)).sort((p, q) => q.t - p.t)[0]?.x ?? rows(o.value)[0];
-      if (latest) merged = { ...merged, latestObservation: latest };
+function mapParcel(p: any, i: number): Field | null {
+  const shape = geoShape(geomOf(p));
+  if (shape.length === 0) { console.warn('[parcels] участок без геометрии пропущен', p?.id); return null; }
+  const polygon = shape[0][0];
+  // NDVI — только из latestObservation (его присылает /parcels); если наблюдения нет, ndvi = null
+  const latest = mapObservation(p?.latestObservation ?? p?.lastObservation);
+  const id = str(p?.id, p?.parcelId, p?.uuid) ?? String(i);
+  const attributes = p?.attributes ?? p?.attrs ?? {};
+  const code = str(p?.code, p?.cadastralNumber, p?.cadastral_number, p?.number,
+    attributes?.displayCode, attributes?.display_code) ?? id;
+  return {
+    id, code,
+    name: str(p?.name, p?.title, attributes?.displayName, attributes?.display_name) ?? code,
+    crop: str(p?.crop, p?.cropName, p?.crop_name, p?.cropType, p?.currentCrop,
+      attributes?.cropName, attributes?.crop_name) ?? '—',
+    stage: str(p?.stage, p?.growthStage) ?? '—',
+    areaHa: +(num(p?.areaHa, p?.area_ha, p?.area, p?.areaHectares) ?? shape.reduce(
+      (sum, rings) => sum + Math.max(0, polygonAreaHa(rings[0]) - rings.slice(1).reduce((holes, ring) => holes + polygonAreaHa(ring), 0)),
+      0,
+    )).toFixed(1),
+    polygon, shape,
+    moisture: NEUTRAL.moisture, ph: NEUTRAL.ph,
+    ndvi: latest?.ndvi ?? null, latest,
+    soilTemp: NEUTRAL.soilTemp, ec: NEUTRAL.ec, organicMatter: NEUTRAL.organicMatter,
+    nitrogen: NEUTRAL.nitrogen, phosphorus: NEUTRAL.phosphorus, potassium: NEUTRAL.potassium,
+    note: '',
+    district: str(p?.district, p?.adminUnitName, p?.unitName, p?.adminUnit?.name) ?? '',
+    sensorId: '—',
+  };
+}
+
+// ---------- Постраничная загрузка GET /api/v1/parcels ----------
+// ВНИМАНИЕ: имена параметров пагинации (page / pageSize) и поля конверта угаданы — README бэкенда схему не описывает.
+// Сверить по Swagger; если другие — правится PAGINATION и parseEnvelope() ниже.
+export const PAGINATION = { pageParam: 'page', sizeParam: 'pageSize', firstPage: 1, pageSize: 100, maxPages: 500 };
+
+interface Envelope { items: any[]; total?: number; totalPages?: number; hasNext?: boolean; next?: string }
+function parseEnvelope(r: any): Envelope {
+  const items = rows(r);
+  if (Array.isArray(r)) return { items };
+  return {
+    items,
+    total: num(r?.total, r?.totalCount, r?.totalItems, r?.count),
+    totalPages: num(r?.totalPages, r?.pageCount, r?.pages),
+    hasNext: flag(r?.hasNext, r?.hasNextPage, r?.hasMore) ?? undefined,
+    next: str(r?.nextLink, r?.nextCursor, r?.next, r?.links?.next, r?._links?.next?.href),
+  };
+}
+
+// Относительный путь следующей страницы из nextLink: абсолютный URL → path+query, курсор → ?cursor=
+function nextPath(next: string): string {
+  if (next.startsWith('/')) return next;
+  if (/^https?:\/\//i.test(next)) { try { const u = new URL(next); return u.pathname + u.search; } catch { /* ниже как курсор */ } }
+  return `${V1.parcels}?cursor=${encodeURIComponent(next)}&${PAGINATION.sizeParam}=${PAGINATION.pageSize}`;
+}
+
+export interface ParcelsProgress { fields: Field[]; pages: number; total?: number }
+
+// Загружает все страницы подряд. После каждой страницы вызывает onPage с накопленным списком — карта рисуется по мере загрузки.
+// Бросает ошибку страницы: вызывающий код сохраняет уже загруженное (onPage успел его получить) и показывает ошибку.
+export async function fetchAllParcels(onPage: (p: ParcelsProgress) => void, signal?: AbortSignal): Promise<ParcelsProgress> {
+  const seen = new Set<string>();
+  const all: Field[] = [];
+  let total: number | undefined;
+  let path = `${V1.parcels}?${PAGINATION.pageParam}=${PAGINATION.firstPage}&${PAGINATION.sizeParam}=${PAGINATION.pageSize}`;
+  let pages = 0;
+  let complete = false;
+  for (let page = PAGINATION.firstPage; pages < PAGINATION.maxPages; page++) {
+    const env = parseEnvelope(await http<any>('GET', path, undefined, signal));
+    pages++;
+    if (env.total !== undefined) total = env.total;
+    const fresh = env.items.filter((p, i) => {
+      const id = str(p?.id, p?.parcelId, p?.uuid) ?? `p${pages}-${i}`;
+      if (seen.has(id)) return false;
+      seen.add(id);
+      return true;
+    });
+    all.push(...fresh.map((p, i) => mapParcel(p, all.length + i)).filter((f): f is Field => f !== null));
+    onPage({ fields: [...all], pages, total });
+    // Остановка: страница пустая / ничего нового (сервер игнорирует page) / сервер сказал, что дальше нет
+    if (env.items.length === 0 || fresh.length === 0 || env.hasNext === false
+      || (env.totalPages !== undefined && page >= env.totalPages + PAGINATION.firstPage - 1)
+      || (total !== undefined && seen.size >= total)) {
+      complete = true;
+      break;
     }
+    path = env.next ? nextPath(env.next)
+      : `${V1.parcels}?${PAGINATION.pageParam}=${page + 1}&${PAGINATION.sizeParam}=${PAGINATION.pageSize}`;
   }
-  return mapParcel(merged, 0);
+  if (!complete) throw new Error(`Parcel pagination exceeded ${PAGINATION.maxPages} pages`);
+  return { fields: all, pages, total };
+}
+
+// История наблюдений участка: чтение GET /parcels/{id}/observations. Расчёт не запускается.
+export async function fetchObservations(parcelId: string, signal?: AbortSignal): Promise<Observation[]> {
+  const r = await http<any>('GET', V1.observations(parcelId), undefined, signal);
+  return rows(r)
+    .map(mapObservation)
+    .filter((o): o is Observation => o !== null && !!o.date && Number.isFinite(Date.parse(o.date)))
+    .sort((a, b) => Date.parse(a.date!) - Date.parse(b.date!));
 }
 
 export async function fetchAlerts(): Promise<Alert[]> {
@@ -128,7 +207,7 @@ export async function fetchNdviSeries(fieldId: string, days: number): Promise<Se
   const r = await http<any>('GET', V1.observations(fieldId));
   const since = Date.now() - days * 864e5;
   return rows(r)
-    .map((o: any) => ({ t: Date.parse(str(o?.date, o?.observedAt, o?.observed_at, o?.acquiredAt, o?.sceneDate, o?.capturedAt) ?? ''), v: num(o?.ndvi, o?.ndviMean, o?.ndvi_mean) }))
+    .map((o: any) => ({ t: Date.parse(dateOf(o) ?? ''), v: num(o?.ndvi, o?.ndviMean, o?.ndvi_mean) }))
     .filter((x): x is { t: number; v: number } => Number.isFinite(x.t) && x.v !== undefined && x.t >= since)
     .sort((a, b) => a.t - b.t)
     .map(x => ({ label: fmtDay(new Date(x.t)), value: +x.v.toFixed(2) }));

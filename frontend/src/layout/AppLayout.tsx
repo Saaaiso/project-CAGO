@@ -31,7 +31,7 @@ export default function AppLayout() {
         </div>
         <div className="farm-switch">
           <b>{farm ? td(farm.name) : '—'}</b>
-          <span>{farm ? `${td(farm.type)} · ${farm.areaHa} ${t('ha')}` : ''}</span>
+          <span>{farm ? (farm.areaHa > 0 ? `${td(farm.type)} · ${farm.areaHa} ${t('ha')}` : td(farm.type)) : ''}</span>
         </div>
         <nav className="nav">
           {visibleNav.map(n => (
@@ -67,7 +67,7 @@ export default function AppLayout() {
           </div>
         </header>
 
-        <div className="banner">{USE_MOCK ? t('Sample data workspace · Illustrative regions, readings and directives') : t('Live data: parcels, alerts, NDVI · Soil, weather and directives are sample data')}</div>
+        <div className="banner">{USE_MOCK ? t('Sample data workspace · Illustrative regions, readings and directives · Weather forecast from Open-Meteo') : t('Live data: parcels, alerts, NDVI · Weather forecast from Open-Meteo · Soil and directives are sample data')}</div>
 
         <main className="content">
           <Outlet />
