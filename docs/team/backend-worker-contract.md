@@ -2,6 +2,151 @@
 
 Этот документ задаёт общий формат работы Backend и Worker с PostgreSQL, Redis и MinIO. Если формат задания меняется, обе стороны обновляют реализацию вместе.
 
+## MVP: единый контракт задания Sentinel-2 NDVI
+
+Ниже зафиксирован целевой контракт для реализации Backend, Worker и Frontend. Сейчас он **еще не реализован целиком**: API создания задания отсутствует, а обработчик Worker пока загружает RGB-изображение, а не рассчитывает NDVI.
+
+### Запрос Frontend к Backend
+
+Frontend отправляет идентификатор участка и период. Координаты и `bbox` из браузера не принимаются: Backend сам загружает геометрию участка и проверяет, что пользователь имеет к нему доступ.
+
+```http
+POST /api/v1/imagery/jobs
+Authorization: Bearer <JWT>
+Content-Type: application/json
+```
+
+```json
+{
+  "parcelId": "11111111-1111-4111-8111-111111111111",
+  "dateFrom": "2026-12-01",
+  "dateTo": "2026-12-12"
+}
+```
+
+Backend проверяет период и территориальный доступ, создает запись `platform.job` и outbox-событие в одной транзакции. В ответ возвращает `202 Accepted`:
+
+```json
+{
+  "jobId": "22222222-2222-4222-8222-222222222222",
+  "status": "queued"
+}
+```
+
+Frontend проверяет состояние задания через:
+
+```http
+GET /api/v1/imagery/jobs/{jobId}
+```
+
+При `queued` или `running` API возвращает, например:
+
+```json
+{
+  "jobId": "22222222-2222-4222-8222-222222222222",
+  "status": "running"
+}
+```
+
+При `succeeded` Backend отдает метрики и краткоживущую подписанную ссылку `imageUrl` на TIFF в MinIO:
+
+```json
+{
+  "jobId": "22222222-2222-4222-8222-222222222222",
+  "status": "succeeded",
+  "result": {
+    "product": "ndvi",
+    "acquiredAt": "2026-12-10T05:30:00Z",
+    "cloudCover": 12.5,
+    "ndviMean": 0.62,
+    "ndviMin": 0.18,
+    "ndviMax": 0.91,
+    "validPixelShare": 0.96,
+    "imageUrl": "https://minio.example/signed-url",
+    "contentType": "image/tiff"
+  }
+}
+```
+
+При `failed` возвращается структурированная ошибка `code` и `message`. Backend проверяет, что запрашивающий пользователь вправе видеть это задание.
+
+### Тип задания и параметры в PostgreSQL
+
+Для первой версии используем один канонический тип:
+
+```text
+sentinel.fetch_tile
+```
+
+Это имя уже зарегистрировано в `workers/acquisition_worker.py`; использовать его одинаково в `platform.job.type`, сообщении Redis и обработчике Worker.
+
+Backend сохраняет этот тип в `platform.job.type`, а параметры — в `platform.job.params`:
+
+```json
+{
+  "parcel_id": "11111111-1111-4111-8111-111111111111",
+  "bbox": [74.50, 42.80, 74.60, 42.90],
+  "date_from": "2026-12-01",
+  "date_to": "2026-12-12",
+  "product": "ndvi",
+  "max_cloud": 30,
+  "width": 512,
+  "height": 512
+}
+```
+
+`bbox` — `[longitude_min, latitude_min, longitude_max, latitude_max]` в WGS 84 (EPSG:4326), вычисленный Backend из геометрии участка. `date_from` и `date_to` — даты ISO `YYYY-MM-DD`. `product` в MVP всегда `ndvi`; настройки облачности и размера задает Backend. Python-модель Worker принимает именно эти snake_case-поля.
+
+Для MVP Worker выбирает **самую свежую** сцену Sentinel-2, которая покрывает участок, попадает в указанный период и имеет облачность не выше `max_cloud`. Если такой сцены нет, задание завершается с ошибкой `NO_SCENE_FOUND`. Worker вычисляет NDVI для выбранной сцены и сохраняет сцену и наблюдение в `monitoring`. Дата и идентификатор сцены в БД должны соответствовать реальному исходному снимку, а не условно подставляться из `date_to`. Если источник вернул мозаику без метаданных выбранной сцены, такую мозаику нельзя записывать как одиночное наблюдение.
+
+После успешной обработки Worker записывает в `platform.job.result` результат такого вида:
+
+```json
+{
+  "provider": "sentinel-2",
+  "external_id": "идентификатор сцены Copernicus",
+  "acquired_at": "2026-12-10T05:30:00Z",
+  "cloud_cover": 12.5,
+  "observation": {
+    "observed_on": "2026-12-10",
+    "ndvi_mean": 0.62,
+    "ndvi_min": 0.18,
+    "ndvi_max": 0.91,
+    "valid_pixel_share": 0.96
+  },
+  "asset": {
+    "bucket": "cago-docs",
+    "object_key": "results/22222222-2222-4222-8222-222222222222/ndvi.tiff",
+    "content_type": "image/tiff",
+    "size_bytes": 123456,
+    "sha256": "..."
+  }
+}
+```
+
+Это схема контракта, а не фактические данные. Worker создает или обновляет запись `monitoring.satellite_scene`, добавляет наблюдение в `monitoring.parcel_observation` и сохраняет ссылку на результат в `platform.job.result`. Повторная обработка той же сцены и участка не должна создавать дубликаты: используйте уникальность сцены и ключ `(parcel_id, observed_on, scene_id)`. Worker не меняет участок или его геометрию.
+
+### Сообщение Redis
+
+Redis сообщает Worker, что создано задание; сами параметры Worker читает из `platform.job.params`. Stream остается `cago:jobs`, consumer group — `cago-workers`. Сообщение содержит:
+
+```json
+{
+  "event_version": 1,
+  "event_id": "123",
+  "job_id": "22222222-2222-4222-8222-222222222222",
+  "type": "sentinel.fetch_tile"
+}
+```
+
+`event_id` — ID outbox-строки. `type` совпадает с `platform.job.type`. Backend создает consumer group и публикует событие после фиксации транзакции; Worker не создает группу.
+
+### Что требуется сделать сторонам
+
+- **Backend:** добавить `POST` и `GET` маршруты выше; проверять территориальный доступ; вычислять `bbox`; создавать job и outbox; публиковать сообщение; возвращать статус и подписанную ссылку на объект; после реализации добавить маршруты в OpenAPI.
+- **Worker:** оставить тип `sentinel.fetch_tile`; валидировать параметры из примера; получать сцену, вычислять NDVI вместо RGB, записывать сцену и наблюдение, сохранять asset и метрики в `platform.job.result`.
+- **Frontend:** заменить временные маршруты `/api/imagery/requests` на `/api/v1/imagery/jobs`; отправлять только `parcelId`, `dateFrom`, `dateTo`; отображать статусы, NDVI-результат и ошибки без подстановки демонстрационного изображения в live-режиме.
+
 ## Кто за что отвечает
 
 | Сервис | PostgreSQL | Redis | MinIO |
@@ -26,7 +171,7 @@ Backend в одной транзакции:
 
 Для строки outbox договорились о значениях: `aggregate = 'job'`, `aggregate_id = job.id`, `type = 'job.queued'`, `payload = {"job_id":"<UUID>","type":"<job.type>","event_version":1}`.
 
-`platform.job.params` — источник параметров задания. Сообщение Redis содержит только идентификатор и тип; Worker загружает актуальные параметры из PostgreSQL. Формат `params` согласуется отдельно для каждого `type`.
+`platform.job.params` — источник параметров задания. Сообщение Redis содержит только идентификатор и тип; Worker загружает актуальные параметры из PostgreSQL. Для MVP-задания `sentinel.fetch_tile` используется формат, приведенный в разделе выше.
 
 ### Статусы и результат
 
@@ -64,7 +209,7 @@ Worker имеет доступ только к схемам и действия�
   "event_version": 1,
   "event_id": "123",
   "job_id": "UUID",
-  "type": "satellite.process_scene"
+  "type": "sentinel.fetch_tile"
 }
 ```
 

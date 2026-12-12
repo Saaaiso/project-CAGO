@@ -1,0 +1,946 @@
+openapi: 3.0.3
+info:
+  title: CAGO Government API
+  version: 1.0.0
+  description: API для мониторинга земель и работы сотрудников государственных органов.
+servers:
+  - url: http://localhost:5000
+    description: Локальный сервер разработки
+tags:
+  - name: Auth
+    description: Вход и профиль сотрудника
+  - name: Admin
+    description: Управление учетными записями
+  - name: Government data
+    description: Данные в пределах назначенной территории
+  - name: Health
+    description: Состояние API и PostgreSQL
+
+paths:
+  /api/v1/auth/login:
+    post:
+      tags: [Auth]
+      operationId: login
+      summary: Войти в систему
+      description: Для входа используется логин или email сотрудника.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Вход выполнен
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          description: Неверные учетные данные или у учетной записи нет поддерживаемой роли
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+
+  /api/v1/auth/me:
+    get:
+      tags: [Auth]
+      operationId: getCurrentUser
+      summary: Получить профиль текущего пользователя
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Профиль пользователя и назначенные территории
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfile'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/v1/admin/accounts:
+    post:
+      tags: [Admin]
+      operationId: createAccount
+      summary: Создать учетную запись сотрудника
+      description: Доступно системному администратору в пределах его территориальной области.
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccountProvisionRequest'
+      responses:
+        '201':
+          description: Учетная запись создана
+          headers:
+            Location:
+              description: URI созданной учетной записи
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountCreated'
+        '400':
+          description: Некорректный запрос или неподдерживаемая роль
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: Логин или email уже используются либо роль не настроена
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+
+  /api/v1/health:
+    get:
+      tags: [Health]
+      operationId: getHealth
+      summary: Проверить доступность API и PostgreSQL
+      security: []
+      responses:
+        '200':
+          description: API и PostgreSQL доступны
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthStatus'
+        '503':
+          description: PostgreSQL недоступен
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+
+  /api/v1/dashboard/summary:
+    get:
+      tags: [Government data]
+      operationId: getDashboardSummary
+      summary: Получить сводные показатели доступной территории
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Сводные показатели
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DashboardSummary'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/v1/admin-units:
+    get:
+      tags: [Government data]
+      operationId: listAdminUnits
+      summary: Получить доступные административные единицы
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Административные единицы в области доступа пользователя
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AdminUnit'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/v1/parcels:
+    get:
+      tags: [Government data]
+      operationId: listParcels
+      summary: Получить список земельных участков
+      description: Результаты ограничены территориями пользователя; максимум 100 записей на страницу.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: page
+          in: query
+          description: Номер страницы, начиная с 1
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: pageSize
+          in: query
+          description: Размер страницы
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+        - name: adminUnitId
+          in: query
+          description: Фильтр по административной единице
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/ParcelStatus'
+      responses:
+        '200':
+          description: Страница участков
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ParcelPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/v1/parcels/{parcelId}:
+    parameters:
+      - name: parcelId
+        in: path
+        required: true
+        description: Идентификатор участка
+        schema:
+          type: string
+          format: uuid
+    get:
+      tags: [Government data]
+      operationId: getParcel
+      summary: Получить участок
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Данные участка
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Parcel'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/v1/parcels/{parcelId}/observations:
+    parameters:
+      - name: parcelId
+        in: path
+        required: true
+        description: Идентификатор участка
+        schema:
+          type: string
+          format: uuid
+    get:
+      tags: [Government data]
+      operationId: listParcelObservations
+      summary: Получить спутниковые наблюдения участка
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: days
+          in: query
+          description: Глубина выборки в днях
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 3650
+            default: 90
+      responses:
+        '200':
+          description: Наблюдения, отсортированные от новых к старым
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ParcelObservation'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/v1/alerts:
+    get:
+      tags: [Government data]
+      operationId: listAlerts
+      summary: Получить оповещения
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [open, ack, resolved]
+        - name: severity
+          in: query
+          schema:
+            type: string
+            enum: [info, warning, critical]
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 100
+      responses:
+        '200':
+          description: Оповещения в доступной территории
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Alert'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/v1/alerts/{alertId}/status:
+    parameters:
+      - name: alertId
+        in: path
+        required: true
+        description: Идентификатор оповещения
+        schema:
+          type: string
+          format: uuid
+    patch:
+      tags: [Government data]
+      operationId: updateAlertStatus
+      summary: Изменить статус оповещения
+      description: Допустимы только переходы в ack или resolved.
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AlertStatusRequest'
+      responses:
+        '200':
+          description: Статус обновлен
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AlertStatusResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/v1/satellite-scenes:
+    get:
+      tags: [Government data]
+      operationId: listSatelliteScenes
+      summary: Получить спутниковые сцены
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 100
+      responses:
+        '200':
+          description: Сцены, связанные с участками в доступной территории
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SatelliteScene'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/v1/pastures:
+    get:
+      tags: [Government data]
+      operationId: listPastures
+      summary: Получить пастбищные единицы
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: adminUnitId
+          in: query
+          description: Фильтр по административной единице
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Пастбища в доступной территории
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Pasture'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/v1/crop-declarations:
+    get:
+      tags: [Government data]
+      operationId: listCropDeclarations
+      summary: Получить агрегированные посевные декларации
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: year
+          in: query
+          description: Год сезона
+          schema:
+            type: integer
+            minimum: 1900
+            maximum: 2200
+      responses:
+        '200':
+          description: Данные сгруппированы по году, сезону и культуре
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/CropDeclarationSummary'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  responses:
+    BadRequest:
+      description: Некорректный запрос или значение параметра
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+    Unauthorized:
+      description: Требуется действительный JWT
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+    Forbidden:
+      description: Недостаточно прав или нет назначенной территориальной области
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+    NotFound:
+      description: Объект не найден или недоступен пользователю
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+
+  schemas:
+    LoginRequest:
+      type: object
+      required: [identity, password]
+      properties:
+        identity:
+          type: string
+          minLength: 1
+          maxLength: 320
+          description: Логин или email
+        password:
+          type: string
+          minLength: 1
+          maxLength: 128
+          format: password
+
+    LoginResponse:
+      type: object
+      required: [accessToken, expiresIn, user]
+      properties:
+        accessToken:
+          type: string
+          description: JWT для заголовка Authorization
+        expiresIn:
+          type: integer
+          description: Время жизни токена в секундах
+        user:
+          $ref: '#/components/schemas/UserProfile'
+
+    UserProfile:
+      type: object
+      required: [id, login, email, fullName, roles, scopes, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        login:
+          type: string
+        email:
+          type: string
+          format: email
+          nullable: true
+        fullName:
+          type: string
+        roles:
+          type: array
+          items:
+            $ref: '#/components/schemas/GovernmentRole'
+        scopes:
+          type: array
+          items:
+            $ref: '#/components/schemas/UserScope'
+        createdAt:
+          type: string
+          format: date-time
+
+    GovernmentRole:
+      type: string
+      enum: [system_admin, aiyl_specialist]
+
+    UserScope:
+      type: object
+      required: [adminUnitId, code, name, level]
+      properties:
+        adminUnitId:
+          type: string
+          format: uuid
+        code:
+          type: string
+        name:
+          type: string
+        level:
+          type: integer
+          format: int32
+
+    AccountProvisionRequest:
+      type: object
+      required: [login, fullName, password, roleCode, adminUnitId]
+      properties:
+        login:
+          type: string
+          minLength: 3
+          maxLength: 100
+        email:
+          type: string
+          format: email
+          maxLength: 320
+          nullable: true
+        fullName:
+          type: string
+          minLength: 1
+          maxLength: 200
+        password:
+          type: string
+          minLength: 12
+          maxLength: 128
+          format: password
+        roleCode:
+          $ref: '#/components/schemas/GovernmentRole'
+        adminUnitId:
+          type: string
+          format: uuid
+
+    AccountCreated:
+      type: object
+      required: [id, login, email, fullName, roleCode, adminUnitId]
+      properties:
+        id:
+          type: string
+          format: uuid
+        login:
+          type: string
+        email:
+          type: string
+          format: email
+          nullable: true
+        fullName:
+          type: string
+        roleCode:
+          $ref: '#/components/schemas/GovernmentRole'
+        adminUnitId:
+          type: string
+          format: uuid
+
+    HealthStatus:
+      type: object
+      required: [status, postgres]
+      properties:
+        status:
+          type: string
+          enum: [Healthy]
+        postgres:
+          type: string
+          enum: [Healthy]
+
+    DashboardSummary:
+      type: object
+      required: [territoryCount, parcelCount, parcelAreaHa, pastureCount, openAlertCount, latestObservationDate]
+      properties:
+        territoryCount:
+          type: integer
+          format: int64
+        parcelCount:
+          type: integer
+          format: int64
+        parcelAreaHa:
+          type: number
+          format: double
+        pastureCount:
+          type: integer
+          format: int64
+        openAlertCount:
+          type: integer
+          format: int64
+        latestObservationDate:
+          type: string
+          format: date
+          nullable: true
+
+    AdminUnit:
+      type: object
+      required: [id, parentId, level, code, name, geometry]
+      properties:
+        id:
+          type: string
+          format: uuid
+        parentId:
+          type: string
+          format: uuid
+          nullable: true
+        level:
+          type: integer
+          format: int32
+        code:
+          type: string
+        name:
+          type: string
+        geometry:
+          type: object
+          nullable: true
+          description: Геометрия административной единицы в формате GeoJSON; может отсутствовать в базе.
+          additionalProperties: true
+
+    ParcelStatus:
+      type: string
+      enum: [active, archived, disputed, draft]
+
+    ParcelPage:
+      type: object
+      required: [items, page, pageSize, total]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ParcelListItem'
+        page:
+          type: integer
+        pageSize:
+          type: integer
+        total:
+          type: integer
+          format: int32
+
+    ParcelListItem:
+      type: object
+      required: [id, cadastralNumber, adminUnitId, adminUnitCode, adminUnitName, categoryCode, areaHa, status, attributes, geometry, validFrom, updatedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        cadastralNumber:
+          type: string
+          nullable: true
+        adminUnitId:
+          type: string
+          format: uuid
+        adminUnitCode:
+          type: string
+        adminUnitName:
+          type: string
+        categoryCode:
+          type: string
+        areaHa:
+          type: number
+          format: double
+        status:
+          $ref: '#/components/schemas/ParcelStatus'
+        attributes:
+          type: object
+          additionalProperties: true
+        geometry:
+          $ref: '#/components/schemas/GeoJsonGeometry'
+        validFrom:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    Parcel:
+      allOf:
+        - $ref: '#/components/schemas/ParcelListItem'
+        - type: object
+          required: [version]
+          properties:
+            version:
+              type: integer
+              format: int32
+
+    GeoJsonGeometry:
+      type: object
+      description: Геометрия участка в формате GeoJSON, система координат WGS 84.
+      additionalProperties: true
+
+    ParcelObservation:
+      type: object
+      required: [observedOn, ndviMean, ndviMin, ndviMax, validPixelShare, provider, cloudCover]
+      properties:
+        observedOn:
+          type: string
+          format: date
+        ndviMean:
+          type: number
+          format: float
+          nullable: true
+        ndviMin:
+          type: number
+          format: float
+          nullable: true
+        ndviMax:
+          type: number
+          format: float
+          nullable: true
+        validPixelShare:
+          type: number
+          format: float
+          nullable: true
+        provider:
+          type: string
+        cloudCover:
+          type: number
+          format: double
+          nullable: true
+
+    AlertStatus:
+      type: string
+      enum: [open, ack, resolved]
+
+    AlertSeverity:
+      type: string
+      enum: [info, warning, critical]
+
+    Alert:
+      type: object
+      required: [id, ruleCode, parcelId, cadastralNumber, adminUnitId, adminUnitCode, severity, status, raisedAt, payload]
+      properties:
+        id:
+          type: string
+          format: uuid
+        ruleCode:
+          type: string
+        parcelId:
+          type: string
+          format: uuid
+        cadastralNumber:
+          type: string
+          nullable: true
+        adminUnitId:
+          type: string
+          format: uuid
+        adminUnitCode:
+          type: string
+        severity:
+          $ref: '#/components/schemas/AlertSeverity'
+        status:
+          $ref: '#/components/schemas/AlertStatus'
+        raisedAt:
+          type: string
+          format: date-time
+        payload:
+          type: object
+          nullable: true
+          additionalProperties: true
+
+    AlertStatusRequest:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [ack, resolved]
+
+    AlertStatusResult:
+      type: object
+      required: [id, ruleCode, parcelId, adminUnitId, severity, status, raisedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        ruleCode:
+          type: string
+        parcelId:
+          type: string
+          format: uuid
+        adminUnitId:
+          type: string
+          format: uuid
+        severity:
+          $ref: '#/components/schemas/AlertSeverity'
+        status:
+          $ref: '#/components/schemas/AlertStatus'
+        raisedAt:
+          type: string
+          format: date-time
+        payload:
+          type: object
+          nullable: true
+          additionalProperties: true
+
+    SatelliteScene:
+      type: object
+      required: [id, provider, externalId, acquiredAt, cloudCover, status, objectKey]
+      properties:
+        id:
+          type: string
+          format: uuid
+        provider:
+          type: string
+        externalId:
+          type: string
+        acquiredAt:
+          type: string
+          format: date-time
+        cloudCover:
+          type: number
+          format: double
+          nullable: true
+        status:
+          type: string
+          enum: [new, downloaded, processed, failed]
+        objectKey:
+          type: string
+          nullable: true
+
+    Pasture:
+      type: object
+      required: [id, parcelId, adminUnitId, adminUnitCode, name, season, areaHa, carryingCapacitySu, geometry]
+      properties:
+        id:
+          type: string
+          format: uuid
+        parcelId:
+          type: string
+          format: uuid
+          nullable: true
+        adminUnitId:
+          type: string
+          format: uuid
+        adminUnitCode:
+          type: string
+        name:
+          type: string
+          nullable: true
+        season:
+          type: string
+          enum: [winter, spring, summer, autumn, all_year]
+        areaHa:
+          type: number
+          format: double
+        carryingCapacitySu:
+          type: number
+          format: double
+          nullable: true
+        geometry:
+          $ref: '#/components/schemas/GeoJsonGeometry'
+
+    CropDeclarationSummary:
+      type: object
+      required: [year, seasonCode, cropCode, declarationCount, areaHa]
+      properties:
+        year:
+          type: integer
+          format: int32
+        seasonCode:
+          type: string
+        cropCode:
+          type: string
+        declarationCount:
+          type: integer
+          format: int64
+        areaHa:
+          type: number
+          format: double
+
+    ProblemDetails:
+      type: object
+      properties:
+        type:
+          type: string
+          format: uri-reference
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+          format: uri-reference
+        errors:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string

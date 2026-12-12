@@ -6,7 +6,7 @@
 
 В репозитории есть схема PostgreSQL с миграциями, Docker Compose для PostgreSQL/PostGIS, Redis и MinIO. Worker-приложение лежит в этой папке (`acquisition_worker.py` — цикл обработки, `sentinel_worker.py` — загрузка снимков Sentinel-2, `storage_worker.py` — MinIO) и запускается сервисом `worker` в `compose.yaml`.
 
-Общий договор с Backend по заданиям, Redis, PostgreSQL и MinIO описан в [`../docs/backend-worker-contract.md`](../docs/backend-worker-contract.md). Сверяйтесь с ним при реализации и меняйте формат только согласованно.
+Общий договор с Backend по заданиям, Redis, PostgreSQL и MinIO описан в [`../docs/team/backend-worker-contract.md`](../docs/team/backend-worker-contract.md). Сверяйтесь с ним при реализации и меняйте формат только согласованно.
 
 ## Как начать
 
