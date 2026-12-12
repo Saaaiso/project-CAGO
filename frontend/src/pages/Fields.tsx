@@ -1,17 +1,20 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { USE_MOCK } from '../api/client';
 import AddFieldModal from '../components/AddFieldModal';
 import FieldMap, { MapLegend } from '../components/FieldMap';
 import Icon from '../components/Icon';
 import { useToast } from '../components/Toast';
 import { Badge, Card, Empty, ErrorBox, Loading, PageHead, Segmented } from '../components/Ui';
 import { t, td } from '../i18n';
+import { useMapPick } from '../hooks/useMapPick';
 import { useFarm } from '../state/FarmContext';
 import type { Layer } from '../types';
 import { downloadCsv, fieldStatus } from '../utils';
 
 export default function Fields() {
-  const { fields, selected, select, loading, error, reload } = useFarm();
+  const { farm, fields, selected, select, loading, error, reload } = useFarm();
+  const { pick, looking } = useMapPick();
   const [layer, setLayer] = useState<Layer>('moisture');
   const [sat, setSat] = useState(false);
   const [q, setQ] = useState('');
@@ -37,15 +40,16 @@ export default function Fields() {
 
   return (
     <>
-      <PageHead title={t('Fields')} sub={t('Every field. One clear view of your farm.')}
-        action={<button className="btn primary" onClick={() => setAdding(true)}><Icon name="plus" size={15} />{t('Add field')}</button>} />
+      <PageHead title={t('Fields & Districts')} sub={t('Every field in the region. One clear view.')}
+        action={USE_MOCK ? <button className="btn primary" onClick={() => setAdding(true)}><Icon name="plus" size={15} />{t('Add field')}</button> : undefined} />
 
       <div className="grid cols-fields">
-        <Card title={t('Your fields')} action={<span className="card-sub">{t('{n} fields', { n: fields.length })}</span>}>
+        <Card title={t('Opened parcels')} action={<span className="card-sub">{t('{n} fields', { n: fields.length })}</span>}>
           <input className="field-input" style={{ marginBottom: 10 }} placeholder={t('Search {n} fields', { n: fields.length })} aria-label={t('Search fields')}
             value={q} onChange={e => setQ(e.target.value)} />
           <div className="list">
-            {list.length === 0 && <Empty>{t('Nothing found')}</Empty>}
+            {fields.length === 0 && <Empty>{t('Nothing here yet. Click a parcel on the map.')}</Empty>}
+            {fields.length > 0 && list.length === 0 && <Empty>{t('Nothing found')}</Empty>}
             {list.map(f => (
               <button key={f.id} className={`list-item ${f.id === selected?.id ? 'sel' : ''}`} onClick={() => select(f.id)}>
                 <b>{td(f.name)}</b>
@@ -57,7 +61,7 @@ export default function Fields() {
         </Card>
 
         <div className="grid">
-          <Card title={t('Field boundaries')} sub={t('Color by selected layer · click a field to select')}
+          <Card title={t('Field boundaries')} sub={looking ? t('Looking up the parcel…') : t('Click a parcel on the map to load its data')}
             action={<span className="card-sub">{t('{n} fields', { n: fields.length })}</span>}>
             <div className="toolbar">
               <Segmented<Layer> value={layer} onChange={setLayer}
@@ -66,7 +70,7 @@ export default function Fields() {
                 <Icon name="satellite" size={14} />{t('Satellite')}
               </button>
             </div>
-            <FieldMap fields={fields} selectedId={selected?.id} onSelect={select} layer={layer} satellite={sat} zoomToSelected height={380} />
+            <FieldMap fields={fields} selectedId={selected?.id} onSelect={select} onMapClick={pick} center={farm?.center} layer={layer} satellite={sat} zoomToSelected height={380} />
             <MapLegend layer={layer} />
           </Card>
 
@@ -91,7 +95,7 @@ export default function Fields() {
             </Card>
           )}
 
-          <Card title={t('Field comparison')} sub={t('Latest sensor readings · moisture at 0–30 cm')}
+          {fields.length > 0 && <Card title={t('Field comparison')} sub={t('Latest sensor readings · moisture at 0–30 cm')}
             action={<button className="link" onClick={exportCsv}>{t('Export CSV')}</button>}>
             <div className="table-wrap">
               <table className="t">
@@ -108,7 +112,7 @@ export default function Fields() {
                 </tbody>
               </table>
             </div>
-          </Card>
+          </Card>}
         </div>
       </div>
       {adding && <AddFieldModal onClose={() => setAdding(false)} />}

@@ -1,8 +1,9 @@
+import { Link } from 'react-router-dom';
 import { useState } from 'react';
 import { getMeasurements, getMoistureSeries } from '../api/services';
 import FieldMap, { MapLegend } from '../components/FieldMap';
 import { useToast } from '../components/Toast';
-import { Card, ErrorBox, LineChart, Loading, PageHead, Segmented, StatCard } from '../components/Ui';
+import { Card, Empty, ErrorBox, LineChart, Loading, PageHead, Segmented, StatCard } from '../components/Ui';
 import { useAsync } from '../hooks/useAsync';
 import { t, td } from '../i18n';
 import { useFarm } from '../state/FarmContext';
@@ -27,7 +28,7 @@ export default function SoilAnalysis() {
 
   if (loading) return <Loading />;
   if (error) return <ErrorBox message={error} onRetry={reload} />;
-  if (!f) return <ErrorBox message={t('No fields. Add a field in Fields.')} />;
+  if (!f) return <Empty>{t('No parcel selected.')} <Link className="link" to="/fields">{t('Open Fields & Districts')}</Link></Empty>;
 
   const moisture = f.moisture + shift;
   const trend = series.data ?? [];

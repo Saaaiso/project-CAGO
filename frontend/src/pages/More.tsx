@@ -8,7 +8,7 @@ import { NAV } from '../layout/nav';
 export default function More() {
   return (
     <>
-      <PageHead title={t('More')} sub={t('All sections of your farm workspace.')} />
+      <PageHead title={t('More')} sub={t('All sections of the officer workspace.')} />
       <div className="list">
         {NAV.filter(n => !n.mobile).map(n => (
           <Link key={n.path} to={n.path} className="list-item row-between">

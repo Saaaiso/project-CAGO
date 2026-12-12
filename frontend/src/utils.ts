@@ -54,3 +54,13 @@ export function downloadCsv(name: string, rows: (string | number)[][]) {
   a.href = url; a.download = name; a.click();
   URL.revokeObjectURL(url);
 }
+
+// Попадает ли точка (lat, lng) в полигон (метод луча)
+export function pointInPolygon(poly: LatLng[], lat: number, lng: number): boolean {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [yi, xi] = poly[i], [yj, xj] = poly[j];
+    if ((yi > lat) !== (yj > lat) && lng < ((xj - xi) * (lat - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
