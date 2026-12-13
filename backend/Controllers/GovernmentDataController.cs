@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using System.Text.Json;
 using Cago.Backend.Security;
 using Dapper;
 using Microsoft.AspNetCore.Authorization;
@@ -60,6 +61,8 @@ public sealed class GovernmentDataController(NpgsqlDataSource dataSource) : Cont
                 cancellationToken: cancellationToken));
         var items = rows.ToArray();
         if (items.Length == 0) return ForbiddenScope();
+        foreach (IDictionary<string, object?> row in items)
+            row["geometry"] = ParseJson(row["geometry"] as string);
         return Ok(items);
     }
 
@@ -102,10 +105,27 @@ public sealed class GovernmentDataController(NpgsqlDataSource dataSource) : Cont
                        COALESCE(unit.name->>'ru', unit.name->>'ky', unit.name->>'en', unit.code) AS "adminUnitName",
                        category.code AS "categoryCode", p.area_ha AS "areaHa", p.status,
                        p.attrs AS attributes, ST_AsGeoJSON(p.geom)::json AS geometry,
-                       p.valid_from AS "validFrom", p.updated_at AS "updatedAt"
+                       p.valid_from AS "validFrom", p.updated_at AS "updatedAt",
+                       latest.observation AS "latestObservation"
                 FROM land.parcel p
                 JOIN org.admin_unit unit ON unit.id = p.admin_unit_id
                 JOIN ref.land_category category ON category.id = p.category_id
+                LEFT JOIN LATERAL (
+                    SELECT jsonb_build_object(
+                        'observedOn', o.observed_on,
+                        'ndviMean', o.ndvi_mean,
+                        'ndviMin', o.ndvi_min,
+                        'ndviMax', o.ndvi_max,
+                        'validPixelShare', o.valid_pixel_share,
+                        'provider', scene.provider,
+                        'cloudCover', scene.cloud_cover
+                    ) AS observation
+                    FROM monitoring.parcel_observation o
+                    JOIN monitoring.satellite_scene scene ON scene.id = o.scene_id
+                    WHERE o.parcel_id = p.id
+                    ORDER BY o.observed_on DESC, scene.acquired_at DESC, o.scene_id DESC
+                    LIMIT 1
+                ) latest ON TRUE
                 WHERE NOT p.is_deleted
                   AND p.admin_unit_id IN (SELECT id FROM authorized_units)
                   AND (@AdminUnitId IS NULL OR p.admin_unit_id = @AdminUnitId)
@@ -123,6 +143,13 @@ public sealed class GovernmentDataController(NpgsqlDataSource dataSource) : Cont
                     Offset = (page - 1) * pageSize
                 },
                 cancellationToken: cancellationToken))).ToArray();
+
+                 foreach (IDictionary<string, object?> row in items)
+        {
+            row["geometry"] = ParseJson(row["geometry"] as string);
+            row["attributes"] = ParseJson(row["attributes"] as string);
+            row["latestObservation"] = ParseJson(row["latestObservation"] as string);
+        }
 
         if (count == 0 && !await HasScopeAsync(connection, userId, cancellationToken)) return ForbiddenScope();
         return Ok(new { items, page, pageSize, total = count });
@@ -151,7 +178,11 @@ public sealed class GovernmentDataController(NpgsqlDataSource dataSource) : Cont
                 """,
                 new { UserId = userId, AllowedRoles = GovernmentRoles.All, ParcelId = parcelId },
                 cancellationToken: cancellationToken));
-        return item is null ? NotFoundProblem() : Ok(item);
+        if (item is null) return NotFoundProblem();
+        var row = (IDictionary<string, object?>)item;
+        row["geometry"] = ParseJson(row["geometry"] as string);
+        row["attributes"] = ParseJson(row["attributes"] as string);
+        return Ok(item);
     }
 
     [HttpGet("parcels/{parcelId:guid}/observations")]
@@ -225,7 +256,10 @@ public sealed class GovernmentDataController(NpgsqlDataSource dataSource) : Cont
                 new { UserId = userId, AllowedRoles = GovernmentRoles.All, Status = status, Severity = severity, Limit = limit },
                 cancellationToken: cancellationToken));
         if (!await HasScopeAsync(connection, userId, cancellationToken)) return ForbiddenScope();
-        return Ok(items);
+        var list = items.ToArray();
+        foreach (IDictionary<string, object?> row in list)
+            row["payload"] = ParseJson(row["payload"] as string);
+        return Ok(list);
     }
 
     [HttpPatch("alerts/{alertId:guid}/status")]
@@ -255,7 +289,10 @@ public sealed class GovernmentDataController(NpgsqlDataSource dataSource) : Cont
                 """,
                 new { UserId = userId, AllowedRoles = GovernmentRoles.All, AlertId = alertId, request.Status },
                 cancellationToken: cancellationToken));
-        return updated is null ? NotFoundProblem() : Ok(updated);
+        if (updated is null) return NotFoundProblem();
+        var row = (IDictionary<string, object?>)updated;
+        row["payload"] = ParseJson(row["payload"] as string);
+        return Ok(updated);
     }
 
     [HttpGet("satellite-scenes")]
@@ -316,7 +353,10 @@ public sealed class GovernmentDataController(NpgsqlDataSource dataSource) : Cont
                 new { UserId = userId, AllowedRoles = GovernmentRoles.All, AdminUnitId = adminUnitId },
                 cancellationToken: cancellationToken));
         if (!await HasScopeAsync(connection, userId, cancellationToken)) return ForbiddenScope();
-        return Ok(items);
+        var list = items.ToArray();
+        foreach (IDictionary<string, object?> row in list)
+            row["geometry"] = ParseJson(row["geometry"] as string);
+        return Ok(list);
     }
 
     [HttpGet("crop-declarations")]
@@ -348,8 +388,18 @@ public sealed class GovernmentDataController(NpgsqlDataSource dataSource) : Cont
                 new { UserId = userId, AllowedRoles = GovernmentRoles.All, Year = year },
                 cancellationToken: cancellationToken));
         if (!await HasScopeAsync(connection, userId, cancellationToken)) return ForbiddenScope();
-        return Ok(items);
+        var list = items.ToArray();
+        foreach (IDictionary<string, object?> row in list)
+            row["geometry"] = ParseJson(row["geometry"] as string);
+        return Ok(list);
     }
+
+private static JsonElement? ParseJson(string? json)
+{
+    if (string.IsNullOrWhiteSpace(json)) return null;
+    using var doc = JsonDocument.Parse(json);
+    return doc.RootElement.Clone();
+}
 
     private bool TryGetUserId(out Guid userId) =>
         Guid.TryParse(User.FindFirstValue("sub"), out userId);

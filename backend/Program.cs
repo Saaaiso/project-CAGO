@@ -52,6 +52,22 @@ var redisOptions = new ConfigurationOptions
 builder.Services.AddSingleton<IConnectionMultiplexer>(_ => ConnectionMultiplexer.Connect(redisOptions));
 builder.Services.AddSingleton<JobService>();
 builder.Services.AddHostedService<OutboxPublisher>();
+builder.Services.AddSingleton<JobQueryService>();
+
+var parcelJobOptions = builder.Configuration.GetSection("ParcelJobs").Get<ParcelJobSchedulerOptions>()
+    ?? new ParcelJobSchedulerOptions();
+if (parcelJobOptions.Enabled)
+{
+    if (parcelJobOptions.PilotAdminUnitIds.Length == 0)
+        throw new InvalidOperationException("ParcelJobs:PilotAdminUnitIds must be configured when parcel scheduling is enabled.");
+    if (parcelJobOptions.MaxCloud is < 0 or > 100)
+        throw new InvalidOperationException("ParcelJobs:MaxCloud must be between 0 and 100.");
+    if (parcelJobOptions.Width < 1 || parcelJobOptions.Height < 1)
+        throw new InvalidOperationException("ParcelJobs:Width and ParcelJobs:Height must be positive.");
+
+    builder.Services.AddSingleton(parcelJobOptions);
+    builder.Services.AddHostedService<ParcelJobScheduler>();
+}
 
 builder.Services.AddSingleton(NpgsqlDataSource.Create(connectionString));
 builder.Services.AddSingleton(new JwtOptions(jwtKey, jwtIssuer, jwtAudience, jwtExpiry));
