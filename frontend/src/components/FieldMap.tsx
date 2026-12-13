@@ -14,6 +14,8 @@ interface Props {
   fields: Field[];
   selectedId?: string;
   onSelect?: (id: string) => void;
+  onMapClick?: (lat: number, lng: number) => void; // клик по пустому месту карты
+  center?: LatLng;
   layer?: Layer;
   satellite?: boolean;
   height?: number | string;
@@ -27,7 +29,7 @@ interface Props {
 }
 
 export default function FieldMap({
-  fields, selectedId, onSelect, layer = 'moisture', satellite = false, height = 340, zoomToSelected = false,
+  fields, selectedId, onSelect, onMapClick, center, layer = 'moisture', satellite = false, height = 340, zoomToSelected = false,
   drawing = false, draft = [], onDraftChange, overlay, className,
 }: Props) {
   const el = useRef<HTMLDivElement>(null);
@@ -38,18 +40,19 @@ export default function FieldMap({
   const overlayLayer = useRef<L.ImageOverlay | null>(null);
   const fittedFor = useRef('');
   // актуальные callbacks без пересоздания карты
-  const cb = useRef({ onSelect, onDraftChange, drawing, draft });
-  cb.current = { onSelect, onDraftChange, drawing, draft };
+  const cb = useRef({ onSelect, onMapClick, onDraftChange, drawing, draft });
+  cb.current = { onSelect, onMapClick, onDraftChange, drawing, draft };
 
   // init
   useEffect(() => {
     if (!el.current) return;
-    const m = L.map(el.current, { zoomControl: true, attributionControl: true, scrollWheelZoom: false, zoomSnap: 0.25 }).setView([43.4, 76.65], 12);
+    const m = L.map(el.current, { zoomControl: true, attributionControl: true, scrollWheelZoom: false, zoomSnap: 0.25 }).setView(center ?? [43.4, 76.65], center ? 11 : 12);
     map.current = m;
     polys.current.addTo(m);
     draftLayer.current.addTo(m);
     m.on('click', (e: L.LeafletMouseEvent) => {
       if (cb.current.drawing) cb.current.onDraftChange?.([...cb.current.draft, [e.latlng.lat, e.latlng.lng]]);
+      else cb.current.onMapClick?.(e.latlng.lat, e.latlng.lng);
     });
     const ro = new ResizeObserver(() => m.invalidateSize());
     ro.observe(el.current);
@@ -76,7 +79,7 @@ export default function FieldMap({
         color: sel ? '#111' : '#2f5d3c', weight: sel ? 3 : 1.2, fillColor: layerColor(f, layer), fillOpacity: satellite ? 0.45 : 0.7,
       });
       p.bindTooltip(`<b>${td(f.name)}</b><br>${td(f.crop)} · ${layerValue(f, layer)}`, { sticky: true });
-      p.on('click', () => { if (!cb.current.drawing) cb.current.onSelect?.(f.id); });
+      p.on('click', ev => { if (!cb.current.drawing) { L.DomEvent.stopPropagation(ev); cb.current.onSelect?.(f.id); } });
       polys.current.addLayer(p);
     });
     // первичный fit / при изменении состава полей
@@ -105,7 +108,7 @@ export default function FieldMap({
   }, [draft]);
 
   // cursor + overlay
-  useEffect(() => { if (el.current) el.current.style.cursor = drawing ? 'crosshair' : ''; }, [drawing]);
+  useEffect(() => { if (el.current) el.current.style.cursor = drawing || onMapClick ? 'crosshair' : ''; }, [drawing, onMapClick]);
   useEffect(() => {
     const m = map.current; if (!m) return;
     overlayLayer.current?.remove(); overlayLayer.current = null;

@@ -20,7 +20,11 @@ export default function Recommendations() {
   const [filter, setFilter] = useState<Filter>('all');
   const [selId, setSelId] = useState<string>((loc.state as { id?: string } | null)?.id ?? '');
 
-  const items = useMemo(() => (data ?? []).map(r => ({ ...r, status: statuses[r.id] ?? r.status })), [data, statuses]);
+  // поручения показываются только по участкам, которые пользователь открыл на карте
+  const items = useMemo(
+    () => (data ?? []).filter(r => fields.some(f => f.id === r.fieldId)).map(r => ({ ...r, status: statuses[r.id] ?? r.status })),
+    [data, statuses, fields],
+  );
   const shown = items.filter(r => filter === 'all' || r.status === filter);
   const sel = items.find(r => r.id === selId) ?? shown[0];
   useEffect(() => { if (!selId && items[0]) setSelId(items[0].id); }, [items, selId]);
@@ -30,19 +34,19 @@ export default function Recommendations() {
 
   const set = (r: Recommendation, s: Recommendation['status']) => {
     setStatuses(p => ({ ...p, [r.id]: s }));
-    toast(s === 'Done' ? t('Marked as done') : s === 'In progress' ? t('Task started') : t('Status updated'));
+    toast(s === 'Done' ? t('Marked as done') : s === 'In progress' ? t('Directive sent to the district office') : t('Status updated'));
   };
   const fieldName = (id: string) => { const f = fields.find(x => x.id === id); return f ? td(f.name) : '—'; };
 
   return (
     <>
-      <PageHead title={t('Recommendations')} sub={t('Your next best steps, ranked by field data.')}
+      <PageHead title={t('Directives')} sub={t('Route recommended actions to district offices and farms.')}
         action={<Segmented<Filter> value={filter} onChange={setFilter}
           options={[{ value: 'all', label: t('All') }, { value: 'To do', label: t('To do') }, { value: 'In progress', label: t('In progress') }, { value: 'Done', label: t('Done') }]} />} />
 
       <div className="grid cols-2-1" style={{ alignItems: 'start' }}>
         <div className="stack" style={{ gap: 10 }}>
-          {shown.length === 0 && <Empty>{t('No tasks in this category')}</Empty>}
+          {shown.length === 0 && <Empty>{fields.length === 0 ? t('Nothing here yet. Click a parcel on the map.') : t('No tasks in this category')}</Empty>}
           {shown.map(r => (
             <button key={r.id} className={`rec ${sel?.id === r.id ? 'sel' : ''}`} onClick={() => setSelId(r.id)}>
               <div className="row-between">
@@ -62,7 +66,7 @@ export default function Recommendations() {
             </div>
             <div className="alert ok"><b>{t('Recommended action')}</b>{td(sel.action)}</div>
             <div className="page-actions" style={{ marginTop: 14 }}>
-              {sel.status === 'To do' && <button className="btn primary" onClick={() => set(sel, 'In progress')}>{t('Start task')}</button>}
+              {sel.status === 'To do' && <button className="btn primary" onClick={() => set(sel, 'In progress')}>{t('Direct to district office')}</button>}
               {sel.status !== 'Done' && <button className="btn" onClick={() => set(sel, 'Done')}>{t('Mark done')}</button>}
               {sel.status === 'Done' && <button className="btn" onClick={() => set(sel, 'To do')}>{t('Reopen')}</button>}
             </div>

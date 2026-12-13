@@ -1,4 +1,5 @@
 FROM golang:latest AS build
+ENV CGO_ENABLED=0
 RUN go install github.com/minio/mc@latest
 
 FROM alpine:latest

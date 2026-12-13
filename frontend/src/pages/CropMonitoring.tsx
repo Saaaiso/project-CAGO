@@ -1,10 +1,11 @@
+import { Link } from 'react-router-dom';
 import L from 'leaflet';
 import { useMemo, useState } from 'react';
 import { runImagery } from '../api/imagery';
 import { getNdviSeries } from '../api/services';
 import FieldMap, { ImageOverlay, MapLegend } from '../components/FieldMap';
 import { useToast } from '../components/Toast';
-import { Badge, Card, ErrorBox, HBars, LineChart, Loading, PageHead, Segmented, StatCard } from '../components/Ui';
+import { Badge, Card, Empty, ErrorBox, HBars, LineChart, Loading, PageHead, Segmented, StatCard } from '../components/Ui';
 import { useAsync } from '../hooks/useAsync';
 import { fmtDateTime, t, td } from '../i18n';
 import { useFarm } from '../state/FarmContext';
@@ -33,7 +34,7 @@ export default function CropMonitoring() {
 
   if (loading) return <Loading />;
   if (error) return <ErrorBox message={error} onRetry={reload} />;
-  if (!f) return <ErrorBox message={t('No fields. Add a field in Fields.')} />;
+  if (!f) return <Empty>{t('No parcel selected.')} <Link className="link" to="/fields">{t('Open Fields & Districts')}</Link></Empty>;
 
   const ha = t('ha');
   const img = images[f.id];
