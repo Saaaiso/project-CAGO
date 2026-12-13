@@ -2,7 +2,10 @@ openapi: 3.0.3
 info:
   title: CAGO Government API
   version: 1.0.0
-  description: API для мониторинга земель и работы сотрудников государственных органов.
+  description: >-
+    API для мониторинга земель и работы сотрудников государственных органов.
+    Поля и операции с x-implementation-status: planned описывают целевой контракт
+    и ещё не реализованы в текущем Backend.
 servers:
   - url: http://localhost:5000
     description: Локальный сервер разработки
@@ -173,7 +176,10 @@ paths:
       tags: [Government data]
       operationId: listParcels
       summary: Получить список земельных участков
-      description: Результаты ограничены территориями пользователя; максимум 100 записей на страницу.
+      description: >-
+        Результаты ограничены территориями пользователя; максимум 100 записей на страницу.
+        Frontend загружает все страницы для карты. latestObservation — целевое поле,
+        которое Backend должен добавить для сценария показа последних сохранённых значений.
       security:
         - BearerAuth: []
       parameters:
@@ -215,6 +221,71 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+
+  /api/v1/imagery/jobs:
+    post:
+      tags: [Government data]
+      operationId: createImageryJob
+      summary: Создать задание NDVI для участка
+      description: >-
+        Целевой маршрут для ручного запуска или повторного расчёта одного участка.
+        Автоматическое пакетное обновление территории запускается Backend в фоне,
+        а не отдельными запросами Frontend при входе пользователя.
+      x-implementation-status: planned
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateImageryJobRequest'
+      responses:
+        '202':
+          description: Задание принято в обработку
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImageryJobAccepted'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/v1/imagery/jobs/{jobId}:
+    parameters:
+      - name: jobId
+        in: path
+        required: true
+        description: Идентификатор задания
+        schema:
+          type: string
+          format: uuid
+    get:
+      tags: [Government data]
+      operationId: getImageryJob
+      summary: Получить статус и результат задания NDVI
+      description: Backend проверяет территориальное право пользователя на задание.
+      x-implementation-status: planned
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Текущее состояние задания
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImageryJob'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
 
   /api/v1/parcels/{parcelId}:
     parameters:
@@ -727,6 +798,13 @@ components:
         updatedAt:
           type: string
           format: date-time
+        latestObservation:
+          type: object
+          allOf:
+            - $ref: '#/components/schemas/ParcelObservation'
+          nullable: true
+          description: Последнее сохранённое наблюдение; null, если данных ещё нет.
+          x-implementation-status: planned
 
     Parcel:
       allOf:
@@ -772,6 +850,104 @@ components:
           type: number
           format: double
           nullable: true
+
+    CreateImageryJobRequest:
+      type: object
+      required: [parcelId, dateFrom, dateTo]
+      properties:
+        parcelId:
+          type: string
+          format: uuid
+        dateFrom:
+          type: string
+          format: date
+        dateTo:
+          type: string
+          format: date
+
+    ImageryJobStatus:
+      type: string
+      enum: [queued, running, succeeded, failed, cancelled]
+
+    ImageryJobAccepted:
+      type: object
+      required: [jobId, status]
+      properties:
+        jobId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [queued]
+
+    ImageryJob:
+      type: object
+      required: [jobId, status]
+      properties:
+        jobId:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/ImageryJobStatus'
+        result:
+          type: object
+          allOf:
+            - $ref: '#/components/schemas/ImageryJobResult'
+          nullable: true
+        error:
+          type: object
+          allOf:
+            - $ref: '#/components/schemas/JobError'
+          nullable: true
+
+    ImageryJobResult:
+      type: object
+      required: [product, acquiredAt, ndviMean, ndviMin, ndviMax, validPixelShare, imageUrl, contentType]
+      properties:
+        product:
+          type: string
+          enum: [ndvi]
+        acquiredAt:
+          type: string
+          format: date-time
+        cloudCover:
+          type: number
+          format: double
+          nullable: true
+        ndviMean:
+          type: number
+          format: float
+          nullable: true
+        ndviMin:
+          type: number
+          format: float
+          nullable: true
+        ndviMax:
+          type: number
+          format: float
+          nullable: true
+        validPixelShare:
+          type: number
+          format: float
+          minimum: 0
+          maximum: 1
+          nullable: true
+        imageUrl:
+          type: string
+          format: uri
+          description: Краткоживущая подписанная ссылка на TIFF в MinIO.
+        contentType:
+          type: string
+          example: image/tiff
+
+    JobError:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+        message:
+          type: string
 
     AlertStatus:
       type: string
