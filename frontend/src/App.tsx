@@ -1,5 +1,6 @@
 import { Route, Routes } from 'react-router-dom';
 import AppLayout from './layout/AppLayout';
+import Admin from './pages/Admin';
 import CropMonitoring from './pages/CropMonitoring';
 import Dashboard from './pages/Dashboard';
 import DebugApi from './pages/DebugApi';
@@ -23,6 +24,7 @@ export default function App() {
         <Route path="weather" element={<Weather />} />
         <Route path="recommendations" element={<Recommendations />} />
         <Route path="reports" element={<Reports />} />
+        <Route path="admin" element={<Admin />} />
         <Route path="more" element={<More />} />
         <Route path="dev/api" element={<DebugApi />} />
         <Route path="dev/imagery" element={<ImageryTest />} />

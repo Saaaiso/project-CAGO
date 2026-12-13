@@ -15,10 +15,10 @@ function quad(lat: number, lng: number, wKm: number, hKm: number, skew = 0.0006)
   ];
 }
 
-const C: LatLng = [43.4, 76.65];
+const C: LatLng = [42.87, 74.59];
 
 export const FARM: Farm = {
-  id: 'farm-1', name: 'Green Valley Farm', type: 'Mixed farm', location: 'Almaty region, Kazakhstan', center: C, areaHa: 486,
+  id: 'farm-1', name: 'Green Valley Farm', type: 'Mixed farm', location: 'Chüy Region, Kyrgyzstan', center: C, areaHa: 486,
 };
 
 export const FIELDS: Field[] = [

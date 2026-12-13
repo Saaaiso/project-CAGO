@@ -10,10 +10,12 @@ import { NAV } from './nav';
 
 export default function AppLayout() {
   const { pathname } = useLocation();
-  const current = NAV.find(n => (n.path === '/' ? pathname === '/' : pathname.startsWith(n.path)));
   const { farm, alerts } = useFarm();
   const today = fmtDate();
   const { user, logout } = useAuth();
+  const isAdmin = user?.roles.includes('system_admin') ?? false;
+  const visibleNav = NAV.filter(item => !item.adminOnly || isAdmin);
+  const current = visibleNav.find(n => (n.path === '/' ? pathname === '/' : pathname.startsWith(n.path)));
   const roleLabel = user?.roles.includes('system_admin') ? t('System administrator')
     : user?.roles.includes('aiyl_specialist') ? t('Aiyl okmotu specialist') : t('Agriculture ministry specialist');
   const userName = user?.name || td('Aigerim S.');
@@ -32,7 +34,7 @@ export default function AppLayout() {
           <span>{farm ? `${td(farm.type)} · ${farm.areaHa} ${t('ha')}` : ''}</span>
         </div>
         <nav className="nav">
-          {NAV.map(n => (
+          {visibleNav.map(n => (
             <NavLink key={n.path} to={n.path} end={n.path === '/'} title={t(n.label)}>
               <Icon name={n.icon} />
               <span>{t(n.label)}</span>
@@ -74,7 +76,7 @@ export default function AppLayout() {
 
       {/* Mobile bottom navigation */}
       <nav className="bottom-nav">
-        {NAV.filter(n => n.mobile).map(n => (
+        {visibleNav.filter(n => n.mobile).map(n => (
           <NavLink key={n.path} to={n.path} end={n.path === '/'}>
             <Icon name={n.icon} />
             {t(n.short ?? n.label)}

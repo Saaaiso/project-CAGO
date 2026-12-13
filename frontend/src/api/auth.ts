@@ -18,6 +18,7 @@ export async function fetchMe(): Promise<Me> {
   const m: any = await http('GET', '/api/v1/auth/me');
   const roles: string[] = (m?.roles ?? m?.roleCodes ?? []).map((r: any) => (typeof r === 'string' ? r : r?.code ?? r?.name)).filter(Boolean);
   const scope = (m?.scopes ?? m?.scope ?? m?.territories ?? [])[0];
-  const unitName = scope?.unitName ?? scope?.adminUnitName ?? scope?.name ?? scope?.unit?.name ?? '';
+  const unitName = roles.includes('system_admin') ? 'Кыргызстан'
+    : scope?.unitName ?? scope?.adminUnitName ?? scope?.name ?? scope?.unit?.name ?? '';
   return { name: m?.fullName ?? m?.full_name ?? m?.name ?? m?.login ?? '', roles, unitName, raw: m };
 }

@@ -1,6 +1,6 @@
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { fetchMe, login as apiLogin, logout as apiLogout, Me } from '../api/auth';
-import { authEvents, getToken, USE_MOCK } from '../api/client';
+import { authEvents, DEMO_ADMIN, getToken, USE_MOCK } from '../api/client';
 
 type Status = 'checking' | 'anon' | 'authed';
 interface Ctx { status: Status; user: Me | null; login: (l: string, p: string) => Promise<void>; logout: () => void }
@@ -9,7 +9,12 @@ const AuthCtx = createContext<Ctx | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   // В режиме моков вход не нужен
   const [status, setStatus] = useState<Status>(USE_MOCK ? 'authed' : getToken() ? 'checking' : 'anon');
-  const [user, setUser] = useState<Me | null>(null);
+  const [user, setUser] = useState<Me | null>(DEMO_ADMIN ? {
+    name: 'Demo Administrator',
+    roles: ['system_admin'],
+    unitName: 'Кыргызстан',
+    raw: { demo: true },
+  } : null);
 
   const logout = useCallback(() => { apiLogout(); setUser(null); setStatus('anon'); }, []);
 

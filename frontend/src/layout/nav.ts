@@ -4,6 +4,7 @@ export interface NavItem {
   short?: string;  // короткая подпись для нижней навигации
   icon: string;
   mobile?: boolean; // показывать в нижней навигации
+  adminOnly?: boolean;
 }
 
 export const NAV: NavItem[] = [
@@ -14,4 +15,5 @@ export const NAV: NavItem[] = [
   { path: '/weather', label: 'Weather', icon: 'weather' },
   { path: '/recommendations', label: 'Directives', icon: 'tips' },
   { path: '/reports', label: 'Reports', icon: 'reports' },
+  { path: '/admin', label: 'Staff access', icon: 'settings', adminOnly: true },
 ];
