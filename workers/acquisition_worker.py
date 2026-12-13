@@ -7,10 +7,9 @@ import uuid
 
 import psycopg
 import redis
-from psycopg.types.json import Json
-
 import sentinel_worker
 from common import JobError
+from psycopg.types.json import Json
 
 log = logging.getLogger("worker")
 

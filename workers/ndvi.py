@@ -2,10 +2,10 @@
 
 import numpy as np
 import rasterio
+from rasterio.enums import ColorInterp
 from rasterio.features import geometry_mask
 from rasterio.io import MemoryFile
 from rasterio.transform import from_bounds
-from rasterio.enums import ColorInterp
 
 # Классы Scene Classification Layer, по которым NDVI не считаем: нет данных,
 # дефект, тень облака, облака (средняя/высокая вероятность), перистые, снег.

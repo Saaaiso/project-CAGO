@@ -1,13 +1,12 @@
 from datetime import UTC, datetime
 
+import ndvi
 import numpy as np
 import pytest
-from rasterio.enums import ColorInterp
-from rasterio.io import MemoryFile
-
-import ndvi
 import sentinel_worker as sw
 from common import JobError
+from rasterio.enums import ColorInterp
+from rasterio.io import MemoryFile
 
 BBOX = [74.0, 42.0, 74.01, 42.01]
 PARAMS = {"bbox": BBOX, "date_from": "2026-12-01", "date_to": "2026-12-12", "width": 4, "height": 1}
