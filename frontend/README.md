@@ -12,6 +12,21 @@ npm run dev              # http://localhost:5173
 npm run build            # проверка типов + prod-сборка
 ```
 
+## Docker
+
+Из корня репозитория соберите production-образ фронтенда:
+
+```powershell
+docker build -t cago-frontend -f frontend/Dockerfile frontend
+docker run --rm -p 8080:80 -e API_UPSTREAM=http://host.docker.internal:5000 cago-frontend
+```
+
+Откройте `http://localhost:8080`. Nginx обслуживает SPA-маршруты и проксирует
+`/api/*` на адрес Backend из `API_UPSTREAM`. По умолчанию используется
+`http://host.docker.internal:5000`; задайте свой адрес, если Backend работает
+в другой сети. Чтобы собрать демонстрационную версию без Backend, используйте
+`docker build --build-arg VITE_USE_MOCK=true -t cago-frontend:demo -f frontend/Dockerfile frontend`.
+
 ## Разделы (кабинет сотрудника госоргана)
 
 | Путь | Что есть |
