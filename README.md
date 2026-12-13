@@ -111,13 +111,27 @@
 
 ## Сборка и запуск
 
-```bash
-cp .env.example .env   # замените пароли change-me-* на свои
+Скопируйте пример конфигурации, замените пароли и JWT-ключ на свои значения.
+Для обработки спутниковых данных также нужны действующие `CDSE_CLIENT_ID` и
+`CDSE_CLIENT_SECRET`.
+
+```powershell
+Copy-Item .env.example .env
+docker compose config -q
 docker compose up -d --build
 docker compose ps
 ```
 
-Не добавляйте `.env` в Git.
+Frontend: `http://localhost:8080` (или значение `FRONTEND_PORT`).
+Backend API и Swagger: `http://localhost:5000` и `http://localhost:5000/swagger`
+(или значение `BACKEND_PORT`). Для входа используйте логин и пароль
+`BOOTSTRAP_ADMIN_LOGIN` и `BOOTSTRAP_ADMIN_PASSWORD` из локального `.env`.
+
+PostgreSQL применяет миграции и синтетический демо-seed при первом создании
+тома базы данных. Bootstrap-администратор создаётся при первом запуске Backend;
+последующее изменение bootstrap-пароля не меняет уже существующую учётную
+запись. Планировщик пакетной обработки выключен по умолчанию. `.env` содержит
+секреты и не должен добавляться в Git.
 
 ## Для команды
 
