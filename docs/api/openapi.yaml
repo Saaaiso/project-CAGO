@@ -14,6 +14,8 @@ tags:
     description: Вход и профиль сотрудника
   - name: Admin
     description: Управление учетными записями
+  - name: Jobs
+    description: Создание заданий, чтение результатов и NDVI-превью
   - name: Government data
     description: Данные в пределах назначенной территории
   - name: Health
@@ -69,6 +71,23 @@ paths:
           $ref: '#/components/responses/Forbidden'
 
   /api/v1/admin/accounts:
+    get:
+      tags: [Admin]
+      operationId: listAccounts
+      summary: Получить учетные записи сотрудников
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Аккаунты, доступные системному администратору
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountPage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
     post:
       tags: [Admin]
       operationId: createAccount
@@ -178,8 +197,8 @@ paths:
       summary: Получить список земельных участков
       description: >-
         Результаты ограничены территориями пользователя; максимум 100 записей на страницу.
-        Frontend загружает все страницы для карты. latestObservation — целевое поле,
-        которое Backend должен добавить для сценария показа последних сохранённых значений.
+        Frontend загружает все страницы для карты. latestObservation содержит последнее
+        сохранённое наблюдение либо null, если для участка ещё нет данных.
       security:
         - BearerAuth: []
       parameters:
@@ -222,13 +241,154 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
 
+  /api/v1/jobs/sentinel-tile:
+    post:
+      tags: [Jobs]
+      operationId: createSentinelTileJob
+      summary: Создать задание получения и расчёта Sentinel-2
+      description: Текущий маршрут принимает bbox в WGS 84 и период обработки.
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SentinelTileRequest'
+      responses:
+        '202':
+          description: Задание принято
+          headers:
+            Location:
+              description: URI созданного задания
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JobAccepted'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/v1/jobs:
+    get:
+      tags: [Jobs]
+      operationId: listJobs
+      summary: Получить доступные пользователю задания
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: parcelId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/ImageryJobStatus'
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+      responses:
+        '200':
+          description: Страница заданий в пределах территориальных прав пользователя
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JobPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/v1/jobs/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      tags: [Jobs]
+      operationId: getJob
+      summary: Получить состояние и результат задания
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Состояние задания
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Job'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/v1/jobs/{id}/ndvi-preview:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      tags: [Jobs]
+      operationId: getNdviPreview
+      summary: Скачать PNG-превью NDVI
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Растровое превью NDVI
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          description: Хранилище превью временно недоступно
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+
   /api/v1/imagery/jobs:
     post:
       tags: [Government data]
       operationId: createImageryJob
       summary: Создать задание NDVI для участка
       description: >-
-        Целевой маршрут для ручного запуска или повторного расчёта одного участка.
+        Предлагаемый parcel-scoped маршрут; в текущей версии не реализован.
+        Сейчас используется POST /api/v1/jobs/sentinel-tile с bbox.
         Автоматическое пакетное обновление территории запускается Backend в фоне,
         а не отдельными запросами Frontend при входе пользователя.
       x-implementation-status: planned
@@ -563,13 +723,21 @@ components:
   schemas:
     LoginRequest:
       type: object
-      required: [identity, password]
+      required: [password]
+      anyOf:
+        - required: [identity]
+        - required: [login]
       properties:
         identity:
           type: string
           minLength: 1
           maxLength: 320
-          description: Логин или email
+          description: Логин или email; используйте identity или login
+        login:
+          type: string
+          minLength: 1
+          maxLength: 320
+          description: Алиас identity для формы входа Frontend
         password:
           type: string
           minLength: 1
@@ -684,6 +852,153 @@ components:
           type: string
           format: uuid
 
+    AccountPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ManagedAccount'
+
+    ManagedAccount:
+      type: object
+      required: [id, login, email, fullName, isActive, createdAt, roles, hasFullCountryAccess, scopes]
+      properties:
+        id:
+          type: string
+          format: uuid
+        login:
+          type: string
+        email:
+          type: string
+          format: email
+          nullable: true
+        fullName:
+          type: string
+        isActive:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+        roles:
+          type: array
+          items:
+            $ref: '#/components/schemas/GovernmentRole'
+        hasFullCountryAccess:
+          type: boolean
+        scopes:
+          type: array
+          items:
+            type: object
+            required: [adminUnitId, code, name, level]
+            properties:
+              adminUnitId:
+                type: string
+                format: uuid
+              code:
+                type: string
+              name:
+                type: string
+              level:
+                type: integer
+
+    SentinelTileRequest:
+      type: object
+      required: [bbox, dateFrom, dateTo]
+      properties:
+        bbox:
+          type: array
+          description: "[longitude_min, latitude_min, longitude_max, latitude_max] в WGS 84."
+          minItems: 4
+          maxItems: 4
+          items:
+            type: number
+            format: double
+        dateFrom:
+          type: string
+          format: date
+        dateTo:
+          type: string
+          format: date
+        maxCloud:
+          type: integer
+          default: 30
+        width:
+          type: integer
+          default: 512
+        height:
+          type: integer
+          default: 512
+
+    JobAccepted:
+      type: object
+      required: [id, status]
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [queued]
+
+    JobPage:
+      type: object
+      required: [items, page, pageSize, total]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Job'
+        page:
+          type: integer
+        pageSize:
+          type: integer
+        total:
+          type: integer
+          format: int64
+
+    Job:
+      type: object
+      required: [id, type, status, attempts, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+        status:
+          $ref: '#/components/schemas/ImageryJobStatus'
+        parcelId:
+          type: string
+          format: uuid
+          nullable: true
+        dateFrom:
+          type: string
+          format: date
+          nullable: true
+        dateTo:
+          type: string
+          format: date
+          nullable: true
+        attempts:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+        startedAt:
+          type: string
+          format: date-time
+          nullable: true
+        finishedAt:
+          type: string
+          format: date-time
+          nullable: true
+        result:
+          type: object
+          nullable: true
+          additionalProperties: true
+
     HealthStatus:
       type: object
       required: [status, postgres]
@@ -763,7 +1078,7 @@ components:
           type: integer
           format: int32
 
-    ParcelListItem:
+    ParcelCore:
       type: object
       required: [id, cadastralNumber, adminUnitId, adminUnitCode, adminUnitName, categoryCode, areaHa, status, attributes, geometry, validFrom, updatedAt]
       properties:
@@ -798,17 +1113,23 @@ components:
         updatedAt:
           type: string
           format: date-time
-        latestObservation:
-          type: object
-          allOf:
-            - $ref: '#/components/schemas/ParcelObservation'
-          nullable: true
-          description: Последнее сохранённое наблюдение; null, если данных ещё нет.
-          x-implementation-status: planned
+
+    ParcelListItem:
+      allOf:
+        - $ref: '#/components/schemas/ParcelCore'
+        - type: object
+          required: [latestObservation]
+          properties:
+            latestObservation:
+              type: object
+              allOf:
+                - $ref: '#/components/schemas/ParcelObservation'
+              nullable: true
+              description: Последнее сохранённое наблюдение; null, если данных ещё нет.
 
     Parcel:
       allOf:
-        - $ref: '#/components/schemas/ParcelListItem'
+        - $ref: '#/components/schemas/ParcelCore'
         - type: object
           required: [version]
           properties:
@@ -849,6 +1170,10 @@ components:
         cloudCover:
           type: number
           format: double
+          nullable: true
+        previewJobId:
+          type: string
+          format: uuid
           nullable: true
 
     CreateImageryJobRequest:

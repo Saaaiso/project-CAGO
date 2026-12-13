@@ -17,12 +17,76 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./db/migrations:/docker-entrypoint-initdb.d:ro
-      - ./db/seeds/dev_data.sql:/docker-entrypoint-initdb.d/018_dev_data.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
       interval: 10s
       timeout: 5s
       retries: 10
+
+  db-users:
+    image: postgis/postgis:16-3.4
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB in .env}
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in .env}
+      APP_DB_USER: ${APP_DB_USER:-back_aidar}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Set APP_DB_PASSWORD in .env}
+      WORKER_DB_USER: ${WORKER_DB_USER:-worker_max}
+      WORKER_DB_PASSWORD: ${WORKER_DB_PASSWORD:?Set WORKER_DB_PASSWORD in .env}
+      REPORT_DB_USER: ${REPORT_DB_USER:-report_reader}
+      REPORT_DB_PASSWORD: ${REPORT_DB_PASSWORD:?Set REPORT_DB_PASSWORD in .env}
+    volumes:
+      - ./db/migrations/create_application_logins.sh:/setup/create_application_logins.sh:ro
+    entrypoint: ["/bin/bash", "/setup/create_application_logins.sh"]
+
+  dev-seed:
+    image: postgis/postgis:16-3.4
+    restart: "no"
+    depends_on:
+      db-users:
+        condition: service_completed_successfully
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB in .env}
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in .env}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - ./db/seeds/dev_data.sql:/seed/dev_data.sql:ro
+    entrypoint: ["psql"]
+    command:
+      - -h
+      - postgres
+      - -U
+      - ${POSTGRES_USER:?Set POSTGRES_USER in .env}
+      - -d
+      - ${POSTGRES_DB:?Set POSTGRES_DB in .env}
+      - -v
+      - ON_ERROR_STOP=1
+      - -f
+      - /seed/dev_data.sql
+
+  demo-seed:
+    profiles: ["live-demo"]
+    build: ./workers
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      db-users:
+        condition: service_completed_successfully
+      dev-seed:
+        condition: service_completed_successfully
+    environment:
+      PG_HOST: postgres
+      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB in .env}
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    command: ["python", "-u", "demo_seed.py"]
 
   redis:
     image: redis:7-alpine
@@ -114,9 +178,17 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      db-users:
+        condition: service_completed_successfully
+      dev-seed:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
       redis-init:
+        condition: service_completed_successfully
+      minio:
+        condition: service_healthy
+      minio-init:
         condition: service_completed_successfully
     environment:
       ASPNETCORE_URLS: http://+:5000
@@ -136,6 +208,10 @@ services:
       REDIS_HOST: redis
       REDIS_PORT: "6379"
       REDIS_BACKEND_PASSWORD: ${REDIS_BACKEND_PASSWORD:?Set REDIS_BACKEND_PASSWORD in .env}
+      MINIO_ENDPOINT: minio:9000
+      MINIO_BACKEND_USER: ${MINIO_BACKEND_USER:-cago-backend}
+      MINIO_BACKEND_PASSWORD: ${MINIO_BACKEND_PASSWORD:?Set MINIO_BACKEND_PASSWORD in .env}
+      MINIO_BUCKET: cago-docs
       ParcelJobs__Enabled: ${PARCEL_JOBS_ENABLED:-false}
       ParcelJobs__PilotAdminUnitIds__0: ${PARCEL_JOBS_PILOT_ADMIN_UNIT_ID:-00000000-0000-7000-8000-000000000003}
       ParcelJobs__RunDayUtc: ${PARCEL_JOBS_RUN_DAY_UTC:-Monday}
@@ -166,6 +242,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      db-users:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
       redis-init:
