@@ -4,6 +4,8 @@ using Cago.Backend.Security;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
 using Npgsql;
+using StackExchange.Redis;
+using Cago.Backend.Jobs;
 
 if (args.Length == 1 && args[0] == "--hash-password")
 {
@@ -39,6 +41,17 @@ var connectionString = new NpgsqlConnectionStringBuilder
     CommandTimeout = 15,
     MaxPoolSize = 50
 }.ConnectionString;
+
+var redisOptions = new ConfigurationOptions
+{
+    EndPoints = { $"{builder.Configuration["REDIS_HOST"] ?? "localhost"}:{builder.Configuration["REDIS_PORT"] ?? "6379"}" },
+    User = "cago-backend",                                          // не redis-admin
+    Password = builder.Configuration["REDIS_BACKEND_PASSWORD"],
+    AbortOnConnectFail = false                                      // не падать при старте, если Redis ещё поднимается
+};
+builder.Services.AddSingleton<IConnectionMultiplexer>(_ => ConnectionMultiplexer.Connect(redisOptions));
+builder.Services.AddSingleton<JobService>();
+builder.Services.AddHostedService<OutboxPublisher>();
 
 builder.Services.AddSingleton(NpgsqlDataSource.Create(connectionString));
 builder.Services.AddSingleton(new JwtOptions(jwtKey, jwtIssuer, jwtAudience, jwtExpiry));
