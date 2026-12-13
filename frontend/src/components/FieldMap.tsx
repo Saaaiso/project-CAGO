@@ -46,7 +46,7 @@ export default function FieldMap({
   // init
   useEffect(() => {
     if (!el.current) return;
-    const m = L.map(el.current, { zoomControl: true, attributionControl: true, scrollWheelZoom: false, zoomSnap: 0.25 }).setView(center ?? [43.4, 76.65], center ? 11 : 12);
+    const m = L.map(el.current, { zoomControl: true, attributionControl: true, scrollWheelZoom: false, zoomSnap: 0.25 }).setView(center ?? [42.87, 74.59], center ? 11 : 12);
     map.current = m;
     polys.current.addTo(m);
     draftLayer.current.addTo(m);
@@ -64,7 +64,8 @@ export default function FieldMap({
     const m = map.current; if (!m) return;
     tiles.current?.remove();
     tiles.current = L.tileLayer(satellite ? SAT : OSM, {
-      maxZoom: 19, attribution: satellite ? 'Imagery © Esri' : '© OpenStreetMap',
+      maxZoom: 19,
+      attribution: satellite ? 'Imagery © Esri' : '© OpenStreetMap',
     }).addTo(m);
     tiles.current.bringToBack();
   }, [satellite]);
