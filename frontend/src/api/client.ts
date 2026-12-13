@@ -33,3 +33,7 @@ export async function http<T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE
 }
 
 export const USE_MOCK: boolean = (import.meta.env.VITE_USE_MOCK ?? 'true') !== 'false';
+export const DEMO_ADMIN: boolean = import.meta.env.DEV
+  && USE_MOCK
+  && typeof window !== 'undefined'
+  && new URLSearchParams(window.location.search).get('demoAdmin') === '1';

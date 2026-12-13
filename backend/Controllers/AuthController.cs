@@ -101,10 +101,11 @@ public sealed class AuthController(
                 JOIN org.admin_unit AS scope_unit ON scope_unit.id = user_scope.admin_unit_id
                 WHERE user_scope.user_id = @UserId
                   AND NOT scope_unit.is_deleted
+                  AND scope_unit.country_code = @CountryCode
                   AND role.code = ANY(@AllowedRoles)
                 ORDER BY role.code
                 """,
-                new { UserId = userId, AllowedRoles = GovernmentRoles.All },
+                new { UserId = userId, AllowedRoles = GovernmentRoles.All, CountryCode = ScopeSql.CountryCode },
                 cancellationToken: cancellationToken))).ToArray();
 
         var scopes = (await connection.QueryAsync<UserScope>(
@@ -117,11 +118,22 @@ public sealed class AuthController(
                 JOIN iam.role AS role ON role.id = user_scope.role_id
                 JOIN org.admin_unit AS unit ON unit.id = user_scope.admin_unit_id
                 WHERE user_scope.user_id = @UserId
+                  AND NOT EXISTS (
+                      SELECT 1
+                      FROM iam.user_role_scope AS admin_scope
+                      JOIN iam.role AS admin_role ON admin_role.id = admin_scope.role_id
+                      JOIN org.admin_unit AS admin_unit ON admin_unit.id = admin_scope.admin_unit_id
+                      WHERE admin_scope.user_id = @UserId
+                        AND NOT admin_unit.is_deleted
+                        AND admin_unit.country_code = @CountryCode
+                        AND admin_role.code = @SystemAdminRole
+                  )
                   AND NOT unit.is_deleted
+                  AND unit.country_code = @CountryCode
                   AND role.code = ANY(@AllowedRoles)
                 ORDER BY unit.level, unit.code
                 """,
-                new { UserId = userId, AllowedRoles = GovernmentRoles.All },
+                new { UserId = userId, AllowedRoles = GovernmentRoles.All, CountryCode = ScopeSql.CountryCode, SystemAdminRole = GovernmentRoles.SystemAdmin },
                 cancellationToken: cancellationToken))).ToArray();
 
         return new UserProfile(account.Id, account.Login, account.Email, account.FullName, roles, scopes, account.CreatedAt);

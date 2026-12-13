@@ -66,12 +66,11 @@ public sealed class ApplicationBootstrapper(
         var password = configuration["BOOTSTRAP_ADMIN_PASSWORD"];
         var fullName = configuration["BOOTSTRAP_ADMIN_FULL_NAME"];
         var email = configuration["BOOTSTRAP_ADMIN_EMAIL"];
-        var adminUnitCode = configuration["BOOTSTRAP_ADMIN_UNIT_CODE"];
         if (string.IsNullOrWhiteSpace(password) || password.Length < 12 ||
-            string.IsNullOrWhiteSpace(fullName) || string.IsNullOrWhiteSpace(adminUnitCode))
+            string.IsNullOrWhiteSpace(fullName))
         {
             throw new InvalidOperationException(
-                "Bootstrap admin requires BOOTSTRAP_ADMIN_PASSWORD (12+ characters), BOOTSTRAP_ADMIN_FULL_NAME, and BOOTSTRAP_ADMIN_UNIT_CODE.");
+                "Bootstrap admin requires BOOTSTRAP_ADMIN_PASSWORD (12+ characters) and BOOTSTRAP_ADMIN_FULL_NAME.");
         }
 
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
@@ -90,14 +89,18 @@ public sealed class ApplicationBootstrapper(
         var adminUnitId = await connection.ExecuteScalarAsync<Guid?>(new CommandDefinition(
             """
             SELECT id FROM org.admin_unit
-            WHERE code = @AdminUnitCode AND NOT is_deleted
-            ORDER BY level LIMIT 1
+            WHERE parent_id IS NULL
+              AND level = 0
+              AND country_code = @CountryCode
+              AND NOT is_deleted
+            ORDER BY code
+            LIMIT 1
             """,
-            new { AdminUnitCode = adminUnitCode.Trim() },
+            new { CountryCode = ScopeSql.CountryCode },
             transaction,
             cancellationToken: cancellationToken));
         if (adminUnitId is null)
-            throw new InvalidOperationException("BOOTSTRAP_ADMIN_UNIT_CODE does not match an active administrative unit.");
+            throw new InvalidOperationException("No active country-level administrative unit exists for the bootstrap administrator.");
 
         var roleId = await connection.ExecuteScalarAsync<short>(new CommandDefinition(
             "SELECT id FROM iam.role WHERE code = @RoleCode",
