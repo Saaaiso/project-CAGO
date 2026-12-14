@@ -45,11 +45,22 @@ function evaluatePixel(s) {
 # Повторяем только временные отказы. Retry-After не используем: Sentinel Hub
 # может присылать его в миллисекундах, а urllib3 читает секунды.
 _http = requests.Session()
-_http.mount("https://", HTTPAdapter(max_retries=Retry(
-    total=3, connect=3, read=0, status=3, backoff_factor=2,
-    status_forcelist=(429, 500, 502, 503, 504), allowed_methods=None,
-    respect_retry_after_header=False, raise_on_status=False,
-)))
+_http.mount(
+    "https://",
+    HTTPAdapter(
+        max_retries=Retry(
+            total=3,
+            connect=3,
+            read=0,
+            status=3,
+            backoff_factor=2,
+            status_forcelist=(429, 500, 502, 503, 504),
+            allowed_methods=None,
+            respect_retry_after_header=False,
+            raise_on_status=False,
+        )
+    ),
+)
 
 _token = {"value": None, "expires_at": 0}
 
@@ -59,10 +70,12 @@ class SentinelParams(BaseModel):
 
     # None только у ручного запроса по bbox (POST /api/v1/jobs/sentinel-tile)
     parcel_id: uuid.UUID | None = None
-    bbox: list[float] = Field(min_length=4, max_length=4)   # [lon_min, lat_min, lon_max, lat_max]
+    bbox: list[float] = Field(
+        min_length=4, max_length=4
+    )  # [lon_min, lat_min, lon_max, lat_max]
     date_from: date
     date_to: date
-    product: Literal["ndvi"] = "ndvi"   # планировщик Backend это поле не присылает
+    product: Literal["ndvi"] = "ndvi"  # планировщик Backend это поле не присылает
     max_cloud: int = Field(30, ge=0, le=100)
     width: int = Field(512, ge=1, le=2500)
     height: int = Field(512, ge=1, le=2500)
@@ -71,7 +84,9 @@ class SentinelParams(BaseModel):
     def check_ranges(self):
         west, south, east, north = self.bbox
         if not (-180 <= west < east <= 180 and -90 <= south < north <= 90):
-            raise ValueError("bbox must be [lon_min, lat_min, lon_max, lat_max] in EPSG:4326")
+            raise ValueError(
+                "bbox must be [lon_min, lat_min, lon_max, lat_max] in EPSG:4326"
+            )
         if self.date_from > self.date_to:
             raise ValueError("date_from must not be after date_to")
         return self
@@ -123,7 +138,9 @@ def _post(url: str, body: dict, timeout: int) -> requests.Response:
         resp.raise_for_status()
     except requests.RequestException as e:
         detail = e.response.text[:300] if e.response is not None else ""
-        raise JobError("SOURCE_UNAVAILABLE", f"Copernicus request failed: {e} {detail}".strip()) from e
+        raise JobError(
+            "SOURCE_UNAVAILABLE", f"Copernicus request failed: {e} {detail}".strip()
+        ) from e
     return resp
 
 
@@ -148,21 +165,29 @@ def find_scenes(p: SentinelParams, area) -> list[Scene]:
                     continue
                 if not shape(feature["geometry"]).covers(area):
                     continue
-                scenes.append(Scene(
-                    external_id=feature["id"],
-                    acquired_at=datetime.fromisoformat(props["datetime"]).astimezone(UTC),
-                    cloud_cover=round(float(cloud), 2),
-                    footprint=feature["geometry"],
-                ))
+                scenes.append(
+                    Scene(
+                        external_id=feature["id"],
+                        acquired_at=datetime.fromisoformat(
+                            props["datetime"]
+                        ).astimezone(UTC),
+                        cloud_cover=round(float(cloud), 2),
+                        footprint=feature["geometry"],
+                    )
+                )
         except (KeyError, TypeError, ValueError, GEOSException) as e:
-            raise JobError("SOURCE_UNAVAILABLE", f"Unexpected catalog response: {e!r}") from e
+            raise JobError(
+                "SOURCE_UNAVAILABLE", f"Unexpected catalog response: {e!r}"
+            ) from e
 
         next_page = page.get("context", {}).get("next")
         if next_page is None:
             break
         body["next"] = next_page
 
-    return sorted(scenes, key=lambda s: (-s.acquired_at.timestamp(), s.cloud_cover, s.external_id))
+    return sorted(
+        scenes, key=lambda s: (-s.acquired_at.timestamp(), s.cloud_cover, s.external_id)
+    )
 
 
 def fetch_bands(p: SentinelParams, scene: Scene) -> bytes:
@@ -174,17 +199,19 @@ def fetch_bands(p: SentinelParams, scene: Scene) -> bytes:
                 "bbox": p.bbox,
                 "properties": {"crs": "http://www.opengis.net/def/crs/EPSG/0/4326"},
             },
-            "data": [{
-                "type": "sentinel-2-l2a",
-                "dataFilter": {
-                    "timeRange": {
-                        "from": f"{scene.acquired_at - second:%Y-%m-%dT%H:%M:%SZ}",
-                        "to": f"{scene.acquired_at + second:%Y-%m-%dT%H:%M:%SZ}",
+            "data": [
+                {
+                    "type": "sentinel-2-l2a",
+                    "dataFilter": {
+                        "timeRange": {
+                            "from": f"{scene.acquired_at - second:%Y-%m-%dT%H:%M:%SZ}",
+                            "to": f"{scene.acquired_at + second:%Y-%m-%dT%H:%M:%SZ}",
+                        },
+                        "maxCloudCoverage": p.max_cloud,
                     },
-                    "maxCloudCoverage": p.max_cloud,
-                },
-                "processing": {"upsampling": "NEAREST", "downsampling": "NEAREST"},
-            }],
+                    "processing": {"upsampling": "NEAREST", "downsampling": "NEAREST"},
+                }
+            ],
         },
         "output": {
             "width": p.width,
@@ -222,7 +249,13 @@ def save_observation(conn, parcel_id: uuid.UUID, scene: Scene, stats: dict):
         DO UPDATE SET cloud_cover = EXCLUDED.cloud_cover, status = 'processed'
         RETURNING id
         """,
-        (PROVIDER, scene.external_id, scene.acquired_at, scene.cloud_cover, Json(scene.footprint)),
+        (
+            PROVIDER,
+            scene.external_id,
+            scene.acquired_at,
+            scene.cloud_cover,
+            Json(scene.footprint),
+        ),
     ).fetchone()[0]
 
     conn.execute(
@@ -235,8 +268,15 @@ def save_observation(conn, parcel_id: uuid.UUID, scene: Scene, stats: dict):
                       ndvi_max = EXCLUDED.ndvi_max,
                       valid_pixel_share = EXCLUDED.valid_pixel_share
         """,
-        (parcel_id, scene.acquired_at.date(), scene_id, stats["ndvi_mean"],
-         stats["ndvi_min"], stats["ndvi_max"], stats["valid_pixel_share"]),
+        (
+            parcel_id,
+            scene.acquired_at.date(),
+            scene_id,
+            stats["ndvi_mean"],
+            stats["ndvi_min"],
+            stats["ndvi_max"],
+            stats["valid_pixel_share"],
+        ),
     )
 
 
@@ -245,35 +285,55 @@ def handle(job_id: str, params: dict, conn) -> Outcome:
     try:
         p = SentinelParams.model_validate(params)
     except ValidationError as e:
-        details = "; ".join(f"{'.'.join(map(str, x['loc']))}: {x['msg']}" for x in e.errors())
+        details = "; ".join(
+            f"{'.'.join(map(str, x['loc']))}: {x['msg']}" for x in e.errors()
+        )
         raise JobError("INVALID_PARAMS", details) from e
 
-    geometry = load_parcel_geometry(conn, p.parcel_id) if p.parcel_id else mapping(box(*p.bbox))
+    geometry = (
+        load_parcel_geometry(conn, p.parcel_id)
+        if p.parcel_id
+        else mapping(box(*p.bbox))
+    )
     inside = ndvi.area_mask(geometry, p.bbox, p.width, p.height)
     if not inside.any():
-        raise JobError("INVALID_PARAMS", "No pixel of the requested size falls inside the parcel; check bbox")
+        raise JobError(
+            "INVALID_PARAMS",
+            "No pixel of the requested size falls inside the parcel; check bbox",
+        )
 
     scenes = find_scenes(p, shape(geometry))
     for scene in scenes[:MAX_SCENE_ATTEMPTS]:
         acquired_at = f"{scene.acquired_at:%Y-%m-%dT%H:%M:%SZ}"
         raw = fetch_bands(p, scene)
         try:
-            computed = ndvi.compute(raw, p.bbox, inside, tags={
-                "provider": PROVIDER,
-                "external_id": scene.external_id,
-                "acquired_at": acquired_at,
-                "cloud_cover": str(scene.cloud_cover),
-            })
-        except (ValueError, OSError) as e:   # ошибки чтения rasterio наследуют OSError
-            raise JobError("SOURCE_UNAVAILABLE", f"Unreadable raster from Copernicus: {e}") from e
+            computed = ndvi.compute(
+                raw,
+                p.bbox,
+                inside,
+                tags={
+                    "provider": PROVIDER,
+                    "external_id": scene.external_id,
+                    "acquired_at": acquired_at,
+                    "cloud_cover": str(scene.cloud_cover),
+                },
+            )
+        except (ValueError, OSError) as e:  # ошибки чтения rasterio наследуют OSError
+            raise JobError(
+                "SOURCE_UNAVAILABLE", f"Unreadable raster from Copernicus: {e}"
+            ) from e
         if computed is None:
-            continue   # над участком сплошные облака/снег/нет данных
+            continue  # над участком сплошные облака/снег/нет данных
         tiff, stats = computed
 
         # ключ зависит только от job_id: повторный запуск перезапишет тот же объект
-        asset = storage_worker.upload_bytes(f"results/{job_id}/ndvi.tiff", tiff, "image/tiff")
+        asset = storage_worker.upload_bytes(
+            f"results/{job_id}/ndvi.tiff", tiff, "image/tiff"
+        )
         preview = storage_worker.upload_bytes(
-            f"results/{job_id}/ndvi.png", ndvi.preview_png(tiff), "image/png",
+            f"results/{job_id}/ndvi.png",
+            ndvi.preview_png(tiff),
+            "image/png",
         )
         result = {
             "product": p.product,
@@ -282,19 +342,25 @@ def handle(job_id: str, params: dict, conn) -> Outcome:
             "external_id": scene.external_id,
             "acquired_at": acquired_at,
             "cloud_cover": scene.cloud_cover,
-            "observation": {"observed_on": scene.acquired_at.date().isoformat(), **stats},
+            "observation": {
+                "observed_on": scene.acquired_at.date().isoformat(),
+                **stats,
+            },
             "asset": asset,
             "preview_asset": preview,
         }
         save = None
         if p.parcel_id:
+
             def save(tx, scene=scene, stats=stats):
                 save_observation(tx, p.parcel_id, scene, stats)
+
         return Outcome(result, save)
 
     checked = min(len(scenes), MAX_SCENE_ATTEMPTS)
     reason = (
         f"{checked} newest scene(s) have no valid pixels over the parcel"
-        if scenes else "no scene covers the parcel within the period and cloud limit"
+        if scenes
+        else "no scene covers the parcel within the period and cloud limit"
     )
     raise JobError("NO_SCENE_FOUND", f"No suitable Sentinel-2 scene: {reason}")

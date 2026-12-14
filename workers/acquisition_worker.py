@@ -14,17 +14,17 @@ from psycopg.types.json import Json
 log = logging.getLogger("worker")
 
 STREAM = "cago:jobs"
-GROUP = "cago-workers"                       # группу создаёт Backend
-CONSUMER = f"{socket.gethostname()}-{os.getpid()}"   # уникальное имя на процесс
+GROUP = "cago-workers"  # группу создаёт Backend
+CONSUMER = f"{socket.gethostname()}-{os.getpid()}"  # уникальное имя на процесс
 BLOCK_MS = 5_000
 # Должно быть БОЛЬШЕ максимальной длительности задания, иначе живое задание
 # будет ошибочно признано прерванным.
 STALE_MS = int(os.getenv("JOB_STALE_MS", str(15 * 60 * 1000)))
-RECOVER_EVERY_S = 60                          # как часто искать зависшие сообщения
+RECOVER_EVERY_S = 60  # как часто искать зависшие сообщения
 
 # тип задания -> обработчик. Новый источник = одна строка здесь.
 HANDLERS = {
-    "sentinel.fetch_tile": sentinel_worker.handle,   # имя типа согласовать с Backend
+    "sentinel.fetch_tile": sentinel_worker.handle,  # имя типа согласовать с Backend
 }
 
 r = redis.Redis(
@@ -135,7 +135,10 @@ def process(msg_id: str, fields: dict):
         status, result = "failed", {"error": {"code": e.code, "message": e.message}}
     except Exception as e:
         log.exception("Задание %s: непредвиденная ошибка", job_id)
-        status, result = "failed", {"error": {"code": "INTERNAL_ERROR", "message": str(e)[:500]}}
+        status, result = (
+            "failed",
+            {"error": {"code": "INTERNAL_ERROR", "message": str(e)[:500]}},
+        )
 
     # XACK только после записи конечного статуса. Если запись упадёт,
     # сообщение останется в PEL и будет разобрано при следующем старте.
@@ -146,7 +149,11 @@ def process(msg_id: str, fields: dict):
             raise
         log.exception("Задание %s: не удалось сохранить результат", job_id)
         status = "failed"
-        complete(job_id, status, {"error": {"code": "DATABASE_ERROR", "message": str(e)[:500]}})
+        complete(
+            job_id,
+            status,
+            {"error": {"code": "DATABASE_ERROR", "message": str(e)[:500]}},
+        )
     r.xack(STREAM, GROUP, msg_id)
     log.info("Задание %s: %s", job_id, status)
 
@@ -165,8 +172,17 @@ def recover_one(msg_id: str, fields: dict):
          WHERE id = %s::uuid AND status = 'running'
         RETURNING id
         """,
-        (Json({"error": {"code": "WORKER_INTERRUPTED",
-                         "message": "Worker stopped before finishing the job"}}), job_id),
+        (
+            Json(
+                {
+                    "error": {
+                        "code": "WORKER_INTERRUPTED",
+                        "message": "Worker stopped before finishing the job",
+                    }
+                }
+            ),
+            job_id,
+        ),
     ).fetchone()
 
     if interrupted:
@@ -183,8 +199,14 @@ def recover_pending():
     cursor = "0-0"
     while running:
         try:
-            res = r.xautoclaim(STREAM, GROUP, CONSUMER,
-                               min_idle_time=STALE_MS, start_id=cursor, count=50)
+            res = r.xautoclaim(
+                STREAM,
+                GROUP,
+                CONSUMER,
+                min_idle_time=STALE_MS,
+                start_id=cursor,
+                count=50,
+            )
         except redis.ResponseError as e:
             if "NOGROUP" in str(e):
                 log.error("Группа %s ещё не создана Backend'ом, жду", GROUP)
@@ -200,7 +222,9 @@ def recover_pending():
 
 
 def main():
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    logging.basicConfig(
+        level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
+    )
     signal.signal(signal.SIGTERM, _stop)
     signal.signal(signal.SIGINT, _stop)
 

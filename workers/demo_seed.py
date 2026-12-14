@@ -36,7 +36,8 @@ def fetch_sample() -> list[dict]:
     response.raise_for_status()
     features = response.json()["features"]
     eligible = [
-        feature for feature in features
+        feature
+        for feature in features
         if int(feature["properties"].get("dst", -1)) == 16
         and int(feature["properties"].get("year", -1)) == 2022
         and 0 < float(feature["properties"].get("area", 0)) <= 5
@@ -45,11 +46,17 @@ def fetch_sample() -> list[dict]:
     sample = []
     for crop, quota in CROP_QUOTAS.items():
         group = sorted(
-            (feature for feature in eligible if feature["properties"].get("prd_clt_n") == crop),
+            (
+                feature
+                for feature in eligible
+                if feature["properties"].get("prd_clt_n") == crop
+            ),
             key=lambda feature: int(feature["properties"]["id"]),
         )
         if len(group) < quota:
-            raise RuntimeError(f"AgroMap returned only {len(group)} eligible {crop} contours; {quota} required.")
+            raise RuntimeError(
+                f"AgroMap returned only {len(group)} eligible {crop} contours; {quota} required."
+            )
         indexes = (
             [round(i * (len(group) - 1) / (quota - 1)) for i in range(quota)]
             if quota > 1
@@ -77,15 +84,21 @@ def main() -> None:
         autocommit=True,
     )
     try:
-        if connection.execute(
-            "SELECT count(*) FROM org.admin_unit WHERE id = %s AND NOT is_deleted",
-            (ADMIN_UNIT_ID,),
-        ).fetchone()[0] != 1:
+        if (
+            connection.execute(
+                "SELECT count(*) FROM org.admin_unit WHERE id = %s AND NOT is_deleted",
+                (ADMIN_UNIT_ID,),
+            ).fetchone()[0]
+            != 1
+        ):
             raise RuntimeError("The Sokuluk development admin unit is missing.")
-        if connection.execute(
-            "SELECT count(*) FROM ref.land_category WHERE id = %s",
-            (ARABLE_CATEGORY_ID,),
-        ).fetchone()[0] != 1:
+        if (
+            connection.execute(
+                "SELECT count(*) FROM ref.land_category WHERE id = %s",
+                (ARABLE_CATEGORY_ID,),
+            ).fetchone()[0]
+            != 1
+        ):
             raise RuntimeError("The arable land category is missing.")
 
         stored_count = connection.execute(
@@ -143,19 +156,26 @@ def main() -> None:
                     ).fetchone()
                     if existing:
                         if existing[1]:
-                            raise RuntimeError(f"Source contour {source_id} is already deleted.")
+                            raise RuntimeError(
+                                f"Source contour {source_id} is already deleted."
+                            )
                         connection.execute(
                             """
                             UPDATE land.parcel
                             SET attrs = attrs || %s
                             WHERE id = %s
                             """,
-                            (Jsonb({"displayCode": code, "displayName": name}), existing[0]),
+                            (
+                                Jsonb({"displayCode": code, "displayName": name}),
+                                existing[0],
+                            ),
                         )
                     else:
                         geometry = feature["geometry"]
                         if geometry["type"] not in ("Polygon", "MultiPolygon"):
-                            raise RuntimeError(f"Unsupported geometry type for source contour {source_id}.")
+                            raise RuntimeError(
+                                f"Unsupported geometry type for source contour {source_id}."
+                            )
                         connection.execute(
                             """
                             INSERT INTO land.parcel
@@ -165,7 +185,12 @@ def main() -> None:
                                  ST_Multi(ST_SetSRID(ST_GeomFromGeoJSON(%s::text), 4326)),
                                  0, 'draft', %s)
                             """,
-                            (ADMIN_UNIT_ID, ARABLE_CATEGORY_ID, Jsonb(geometry), Jsonb(attrs)),
+                            (
+                                ADMIN_UNIT_ID,
+                                ARABLE_CATEGORY_ID,
+                                Jsonb(geometry),
+                                Jsonb(attrs),
+                            ),
                         )
                         imported += 1
 
@@ -185,7 +210,9 @@ def main() -> None:
                 """
             ).fetchall()
             if len(parcels) != 50:
-                raise RuntimeError(f"Expected 50 active AgroMap contours, found {len(parcels)}.")
+                raise RuntimeError(
+                    f"Expected 50 active AgroMap contours, found {len(parcels)}."
+                )
 
             jobs_created = 0
             jobs_reused = 0
@@ -219,27 +246,36 @@ def main() -> None:
                     VALUES ('sentinel.fetch_tile', 'queued', %s)
                     RETURNING id
                     """,
-                    (Jsonb({
-                        "parcel_id": str(parcel_id),
-                        "bbox": bbox,
-                        "date_from": date_from,
-                        "date_to": date_to,
-                        "max_cloud": 50,
-                        "width": 512,
-                        "height": 512,
-                        "demo_batch": batch_id,
-                    }),),
+                    (
+                        Jsonb(
+                            {
+                                "parcel_id": str(parcel_id),
+                                "bbox": bbox,
+                                "date_from": date_from,
+                                "date_to": date_to,
+                                "max_cloud": 50,
+                                "width": 512,
+                                "height": 512,
+                                "demo_batch": batch_id,
+                            }
+                        ),
+                    ),
                 ).fetchone()[0]
                 connection.execute(
                     """
                     INSERT INTO platform.outbox (aggregate, aggregate_id, type, payload)
                     VALUES ('job', %s, 'job.queued', %s)
                     """,
-                    (job_id, Jsonb({
-                        "job_id": str(job_id),
-                        "type": "sentinel.fetch_tile",
-                        "event_version": 1,
-                    })),
+                    (
+                        job_id,
+                        Jsonb(
+                            {
+                                "job_id": str(job_id),
+                                "type": "sentinel.fetch_tile",
+                                "event_version": 1,
+                            }
+                        ),
+                    ),
                 )
                 jobs_created += 1
 
@@ -253,7 +289,9 @@ def main() -> None:
                 (batch_id,),
             ).fetchone()[0]
             if batch_count != 50:
-                raise RuntimeError(f"Expected 50 jobs in {batch_id}, found {batch_count}.")
+                raise RuntimeError(
+                    f"Expected 50 jobs in {batch_id}, found {batch_count}."
+                )
 
         print(
             f"Demo ready: 50 Sokuluk contours, {imported} imported, "

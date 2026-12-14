@@ -66,9 +66,15 @@ def compute(bands_tiff: bytes, bbox: list[float], inside: np.ndarray, tags: dict
     height, width = ndvi.shape
     with MemoryFile() as out_file:
         with out_file.open(
-            driver="GTiff", width=width, height=height, count=1, dtype="float32",
-            crs="EPSG:4326", transform=from_bounds(*bbox, width, height),
-            nodata=np.nan, compress=rasterio.enums.Compression.deflate.value,
+            driver="GTiff",
+            width=width,
+            height=height,
+            count=1,
+            dtype="float32",
+            crs="EPSG:4326",
+            transform=from_bounds(*bbox, width, height),
+            nodata=np.nan,
+            compress=rasterio.enums.Compression.deflate.value,
         ) as dst:
             dst.write(ndvi, 1)
             dst.update_tags(**tags)
@@ -92,8 +98,17 @@ def preview_png(ndvi_tiff: bytes) -> bytes:
     height, width = values.shape
     with MemoryFile() as preview_file:
         with preview_file.open(
-            driver="PNG", width=width, height=height, count=4, dtype="uint8",
+            driver="PNG",
+            width=width,
+            height=height,
+            count=4,
+            dtype="uint8",
         ) as dst:
             dst.write(rgba)
-            dst.colorinterp = (ColorInterp.red, ColorInterp.green, ColorInterp.blue, ColorInterp.alpha)
+            dst.colorinterp = (
+                ColorInterp.red,
+                ColorInterp.green,
+                ColorInterp.blue,
+                ColorInterp.alpha,
+            )
         return preview_file.read()
