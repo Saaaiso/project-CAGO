@@ -94,7 +94,7 @@ a { color: inherit; text-decoration: none; }
 .map { width: 100%; display: block; border-radius: var(--r-sm); background: var(--map-bg); z-index: 0; position: relative; }
 .map-shell { position: relative; width: 100%; }
 .map-district-button {
-  position: absolute; z-index: 1000; top: 12px; left: 12px; min-height: 42px;
+  position: absolute; z-index: 1000; top: 12px; right: 12px; left: auto; min-height: 42px;
   display: flex; align-items: center; gap: 7px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px;
   background: #fff; color: #1d4632; box-shadow: 0 1px 5px rgba(0,0,0,.28); font: inherit; font-size: 13px; cursor: pointer;
 }
