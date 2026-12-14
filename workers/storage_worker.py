@@ -2,9 +2,10 @@ import hashlib
 import io
 import os
 
-from common import JobError
 from minio import Minio
 from minio.error import S3Error
+
+from common import JobError
 
 minio = Minio(
     os.getenv("MINIO_ENDPOINT", "localhost:9000"),
