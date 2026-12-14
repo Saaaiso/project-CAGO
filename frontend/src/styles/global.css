@@ -92,9 +92,35 @@ a { color: inherit; text-decoration: none; }
 .stack { display: flex; flex-direction: column; gap: 8px; }
 
 .map { width: 100%; display: block; border-radius: var(--r-sm); background: var(--map-bg); z-index: 0; position: relative; }
+.map-shell { position: relative; width: 100%; }
+.map-district-button {
+  position: absolute; z-index: 1000; top: 12px; right: 12px; left: auto; min-height: 42px;
+  display: flex; align-items: center; gap: 7px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px;
+  background: #fff; color: #1d4632; box-shadow: 0 1px 5px rgba(0,0,0,.28); font: inherit; font-size: 13px; cursor: pointer;
+}
+.map-district-button:hover { background: #f3f7f3; }
+.map-district-button:disabled { opacity: .65; cursor: not-allowed; }
+.map-district-button:focus-visible { outline: 2px solid var(--green-600); outline-offset: 2px; }
+.map-location-button {
+  position: absolute; z-index: 1000; right: 12px; bottom: 34px; width: 42px; height: 42px;
+  display: grid; place-items: center; padding: 0; border: 1px solid var(--line); border-radius: 8px;
+  background: #fff; color: #1d4632; box-shadow: 0 1px 5px rgba(0,0,0,.28); cursor: pointer;
+}
+.map-location-button:disabled { opacity: .65; cursor: wait; }
+.map-location-button:focus-visible { outline: 2px solid var(--green-600); outline-offset: 2px; }
+.map-location-error {
+  position: absolute; z-index: 1000; right: 12px; bottom: 84px; max-width: min(320px, calc(100% - 24px));
+  padding: 8px 10px; border-radius: var(--r-sm); background: #fff; color: var(--red-ink);
+  box-shadow: 0 1px 5px rgba(0,0,0,.2); font-size: 12px;
+}
 .map .leaflet-tooltip { font: 12px/1.35 var(--font); }
 .legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 11px; color: var(--muted); margin-top: 8px; }
 .legend i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; }
+.ndvi-legend { align-items: center; gap: 8px; }
+.ndvi-gradient {
+  width: min(220px, 40vw); height: 10px; border: 1px solid var(--line); border-radius: 99px;
+  background: linear-gradient(90deg, #a50026 0%, #f46d43 50%, #fdae61 60%, #fee08b 70%, #d9ef8b 80%, #66bd63 90%, #006837 100%);
+}
 
 .ring { --p: 78; width: 74px; height: 74px; border-radius: 50%; display: grid; place-items: center;
   background: conic-gradient(var(--green-600) calc(var(--p) * 1%), #e6ebdf 0); }

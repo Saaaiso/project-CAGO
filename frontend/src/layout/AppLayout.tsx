@@ -1,16 +1,25 @@
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import Icon from '../components/Icon';
 import LangSwitch from '../components/LangSwitch';
+import { USE_MOCK } from '../api/client';
 import { t, td } from '../i18n';
+import { useAuth } from '../state/AuthContext';
 import { useFarm } from '../state/FarmContext';
 import { fmtDate } from '../utils';
 import { NAV } from './nav';
 
 export default function AppLayout() {
   const { pathname } = useLocation();
-  const current = NAV.find(n => (n.path === '/' ? pathname === '/' : pathname.startsWith(n.path)));
   const { farm, alerts } = useFarm();
   const today = fmtDate();
+  const { user, logout } = useAuth();
+  const isAdmin = user?.roles.includes('system_admin') ?? false;
+  const visibleNav = NAV.filter(item => !item.adminOnly || isAdmin);
+  const current = visibleNav.find(n => (n.path === '/' ? pathname === '/' : pathname.startsWith(n.path)));
+  const roleLabel = user?.roles.includes('system_admin') ? t('System administrator')
+    : user?.roles.includes('aiyl_specialist') ? t('Aiyl okmotu specialist') : t('Agriculture ministry specialist');
+  const userName = user?.name || td('Aigerim S.');
+  const initials = userName.split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase();
 
   return (
     <div className="shell">
@@ -22,10 +31,10 @@ export default function AppLayout() {
         </div>
         <div className="farm-switch">
           <b>{farm ? td(farm.name) : '—'}</b>
-          <span>{farm ? `${td(farm.type)} · ${farm.areaHa} ${t('ha')}` : ''}</span>
+          <span>{farm ? (farm.areaHa > 0 ? `${td(farm.type)} · ${farm.areaHa} ${t('ha')}` : td(farm.type)) : ''}</span>
         </div>
         <nav className="nav">
-          {NAV.map(n => (
+          {visibleNav.map(n => (
             <NavLink key={n.path} to={n.path} end={n.path === '/'} title={t(n.label)}>
               <Icon name={n.icon} />
               <span>{t(n.label)}</span>
@@ -33,8 +42,8 @@ export default function AppLayout() {
           ))}
         </nav>
         <div className="sidebar-foot">
-          <div className="avatar">JM</div>
-          <span><b>James Miller</b><br />{t('Farm manager')}</span>
+          <div className="avatar">{initials}</div>
+          <span><b>{userName}</b><br />{roleLabel}{!USE_MOCK && <><br /><a href="#" onClick={e => { e.preventDefault(); logout(); }} style={{ color: 'inherit', opacity: .8, fontSize: 11 }}>{t('Sign out')}</a></>}</span>
         </div>
       </aside>
 
@@ -58,7 +67,7 @@ export default function AppLayout() {
           </div>
         </header>
 
-        <div className="banner">{t('Sample data workspace · Illustrative farm, readings and recommendations')}</div>
+        <div className="banner">{USE_MOCK ? t('Sample data workspace · Illustrative regions, readings and directives · Weather forecast from Open-Meteo') : t('Live data: parcels, alerts, NDVI · Weather forecast from Open-Meteo · Soil and directives are sample data')}</div>
 
         <main className="content">
           <Outlet />
@@ -67,7 +76,7 @@ export default function AppLayout() {
 
       {/* Mobile bottom navigation */}
       <nav className="bottom-nav">
-        {NAV.filter(n => n.mobile).map(n => (
+        {visibleNav.filter(n => n.mobile).map(n => (
           <NavLink key={n.path} to={n.path} end={n.path === '/'}>
             <Icon name={n.icon} />
             {t(n.short ?? n.label)}

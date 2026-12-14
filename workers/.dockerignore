@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+.env
+README.md
+test_*.py
+conftest.py
+.pytest_cache/
+.ruff_cache/

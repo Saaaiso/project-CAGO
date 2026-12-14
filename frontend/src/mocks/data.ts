@@ -1,6 +1,6 @@
 import { fmtDay } from '../i18n';
 import type {
-  Alert, Device, Farm, Field, LatLng, Measurement, Recommendation, SavedReport, SeriesPoint, Weather,
+  Alert, Device, Farm, Field, LatLng, Measurement, Recommendation, SavedReport, SeriesPoint,
 } from '../types';
 
 // Квадрат вокруг центра: wKm × hKm, небольшой перекос для реалистичности
@@ -15,13 +15,13 @@ function quad(lat: number, lng: number, wKm: number, hKm: number, skew = 0.0006)
   ];
 }
 
-const C: LatLng = [43.4, 76.65];
+const C: LatLng = [42.87, 74.59];
 
 export const FARM: Farm = {
-  id: 'farm-1', name: 'Green Valley Farm', type: 'Mixed farm', location: 'Almaty region, Kazakhstan', center: C, areaHa: 486,
+  id: 'farm-1', name: 'Green Valley Farm', type: 'Mixed farm', location: 'Chüy Region, Kyrgyzstan', center: C, areaHa: 486,
 };
 
-export const FIELDS: Field[] = [
+const RAW_FIELDS: Omit<Field, 'latest' | 'district'>[] = [
   { id: 'north-ridge', code: 'F-01', name: 'North Ridge', crop: 'Corn', stage: 'V8', areaHa: 112, polygon: quad(C[0] + 0.013, C[1] - 0.004, 1.2, 0.95),
     moisture: 18, ph: 6.2, ndvi: 0.62, soilTemp: 21.4, ec: 0.38, organicMatter: 3.2, nitrogen: 58, phosphorus: 28, potassium: 172, note: 'Needs water', sensorId: 'NR-01' },
   { id: 'east-meadow', code: 'F-02', name: 'East Meadow', crop: 'Soybeans', stage: 'Vegetative', areaHa: 86, polygon: quad(C[0] + 0.004, C[1] + 0.024, 0.95, 0.9),
@@ -36,32 +36,16 @@ export const FIELDS: Field[] = [
     moisture: 35, ph: 6.3, ndvi: 0.74, soilTemp: 19.9, ec: 0.34, organicMatter: 4.1, nitrogen: 88, phosphorus: 34, potassium: 232, note: 'Healthy', sensorId: 'OB-01' },
 ];
 
+// Демо-наблюдение: только для режима моков (VITE_USE_MOCK=true). В live-режиме NDVI приходит из latestObservation бэкенда.
+export const FIELDS: Field[] = RAW_FIELDS.map(f => ({
+  ...f, district: 'Demo district',
+  latest: { date: new Date().toISOString(), ndvi: f.ndvi, anomaly: (f.ndvi ?? 1) < 0.65 },
+}));
+
 export const ALERTS: Alert[] = [
   { id: 'a1', fieldId: 'north-ridge', title: 'Low soil moisture · North Ridge', text: 'Moisture fell to 18% in the 0–30 cm layer, below the 28% threshold for 36 hours.' },
   { id: 'a2', title: 'Frost watch · Thursday', text: 'Forecast low of 4°C. Cold pockets near River Bend may affect young seedlings.', fieldId: 'river-bend' },
 ];
-
-export const WEATHER: Weather = {
-  tempNow: 22, summary: 'Clear skies', wind: 12, humidity: 64, precipToday: 0, evapotranspiration: 4.2,
-  days: [
-    { d: 'Today', icon: 'sun', hi: 22, lo: 8, rain: 0, wind: 12 },
-    { d: 'Tomorrow', icon: 'sun', hi: 24, lo: 9, rain: 0, wind: 10 },
-    { d: 'Thu', icon: 'cloud', hi: 23, lo: 4, rain: 2, wind: 14 },
-    { d: 'Fri', icon: 'rain', hi: 20, lo: 4, rain: 11, wind: 18 },
-    { d: 'Sat', icon: 'rain', hi: 21, lo: 6, rain: 3, wind: 11 },
-    { d: 'Sun', icon: 'cloud', hi: 22, lo: 7, rain: 0, wind: 9 },
-    { d: 'Mon', icon: 'sun', hi: 25, lo: 9, rain: 0, wind: 8 },
-  ],
-  windows: [
-    { task: 'Irrigation', when: 'Today, 06:00–10:00', verdict: 'Recommended' },
-    { task: 'Spraying', when: 'Tomorrow, 07:00–11:00', verdict: 'Good option' },
-    { task: 'Field access', when: 'Wednesday', verdict: 'Acceptable' },
-  ],
-  watch: [
-    { title: 'Frost risk', text: 'Monitor low-lying zones on Thursday night; consider delaying planting in River Bend.' },
-    { title: 'Rain not sufficient', text: 'Friday rainfall of 11 mm will not cover North Ridge water deficit. Irrigate today.' },
-  ],
-};
 
 export const RECOMMENDATIONS: Recommendation[] = [
   { id: 'r1', title: 'Irrigate North Ridge', fieldId: 'north-ridge', priority: 'High priority', category: 'Irrigation', status: 'To do', due: 'Today, 10:00',
@@ -133,7 +117,7 @@ export function ndviSeries(f: Field, days: number): SeriesPoint[] {
   const rnd = seeded(f.code.length * 31 + days);
   return DAYS(days).map((label, i) => ({
     label,
-    value: +(Math.max(0.2, f.ndvi - 0.18 + (0.18 * i) / (days - 1) + (rnd() - 0.5) * 0.04)).toFixed(2),
+    value: +(Math.max(0.2, (f.ndvi ?? 0.5) - 0.18 + (0.18 * i) / (days - 1) + (rnd() - 0.5) * 0.04)).toFixed(2),
   }));
 }
 
